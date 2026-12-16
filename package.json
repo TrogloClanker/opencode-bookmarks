@@ -1,0 +1,28 @@
+{
+  "name": "opencode-response-bookmarks",
+  "version": "1.0.0",
+  "description": "Session bookmarks for prompts and responses in OpenCode Desktop",
+  "type": "module",
+  "exports": {
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "files": ["dist/gui-experimental.cjs", "README.md", "assets/bookmarks-banner.webp"],
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@types/node": "^22.19.0",
+    "effect": "4.1.0",
+    "jsdom": "^26.1.0",
+    "solid-js": "^1.9.10",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vite-plugin-solid": "^2.11.0",
+    "vitest": "^4.0.0"
+  }
+}

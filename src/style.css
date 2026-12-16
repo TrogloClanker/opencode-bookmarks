@@ -1,0 +1,422 @@
+.ocbm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ocbm-bookmark {
+  flex: none;
+}
+
+.ocbm-bookmark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ocbm-bookmark[aria-pressed="true"] {
+  color: var(--v2-icon-icon-contrast, currentColor);
+  pointer-events: auto;
+}
+
+/* The menu's own selection still points to a native item during keyboard navigation. */
+[data-component="menu-v2-content"]:has(> .ocbm-prompt-action:focus) > [data-highlighted] {
+  background: transparent;
+}
+
+[data-component="menu-v2-item"].ocbm-prompt-action:focus {
+  background: var(--menu-v2-hover);
+}
+
+/* Match the gap between the response icon and its label. */
+[data-component="user-message"] [data-slot="user-message-copy-wrapper"]:has(> [data-prompt-bookmark]) {
+  column-gap: 4px;
+}
+
+/* Grouped and attachment-only prompts have no visible action row. */
+:is([data-slot="user-message-body"], [data-slot="user-message-attachments"]):has(> [data-prompt-bookmark]) {
+  position: relative;
+}
+
+:is([data-slot="user-message-body"], [data-slot="user-message-attachments"]) > [data-prompt-bookmark] {
+  position: absolute;
+  inset-inline-end: 100%;
+  top: 8px;
+}
+
+@media (hover: hover) {
+  /* Desktop hides the whole footer at rest. Keep the saved button in place
+     and leave the other controls hidden until Desktop reveals them. */
+  [data-component="user-message"] [data-slot="user-message-copy-wrapper"]:has(> .ocbm-bookmark[aria-pressed="true"]),
+  [data-component="text-part"] [data-slot="text-part-copy-wrapper"]:not([data-keep-copy-visible]):has(> .ocbm-bookmark[aria-pressed="true"]) {
+    opacity: 1;
+  }
+
+  :is(
+    [data-component="user-message"]:not(:hover, [data-run-hovered], :has(:focus-visible))
+      [data-slot="user-message-copy-wrapper"]:not(:has([data-expanded], [data-closing])),
+    [data-component="text-part"]:not(:hover, :focus-within)
+      [data-slot="text-part-copy-wrapper"]:not([data-keep-copy-visible])
+  ):has(> .ocbm-bookmark[aria-pressed="true"]) > :not(.ocbm-bookmark) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :is([data-slot="user-message-body"], [data-slot="user-message-attachments"]):not(:hover):not(:focus-within) > [data-prompt-bookmark][aria-pressed="false"] {
+    opacity: 0;
+  }
+}
+
+.ocbm-panel {
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--v2-text-text-base, inherit);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ocbm-toolbar,
+.ocbm-selection {
+  flex: none;
+  border-bottom: 1px solid var(--v2-border-border-base, color-mix(in srgb, currentColor 11%, transparent));
+}
+
+.ocbm-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 16px 0 10px;
+  min-height: 48px;
+}
+
+.ocbm-filters,
+.ocbm-selection > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ocbm-filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font: inherit;
+  font-weight: 440;
+  cursor: pointer;
+}
+
+.ocbm-filters button:hover,
+.ocbm-colors button:hover {
+  background: var(--v2-overlay-simple-overlay-hover, color-mix(in srgb, currentColor 6%, transparent));
+  color: inherit;
+}
+
+.ocbm-filters button[aria-pressed="true"] {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 530;
+}
+
+.ocbm-filters span {
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  font-weight: 440;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 365px) {
+  .ocbm-toolbar {
+    padding: 0 10px 0 6px;
+  }
+  .ocbm-filters {
+    gap: 2px;
+  }
+  .ocbm-filters button {
+    gap: 4px;
+    padding: 0 6px;
+  }
+}
+
+@container (max-width: 315px) {
+  .ocbm-filters span {
+    display: none;
+  }
+}
+
+.ocbm-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ocbm-empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 20px;
+  max-width: 310px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.ocbm-empty strong {
+  font-weight: 530;
+  line-height: 16px;
+}
+
+.ocbm-empty svg {
+  color: var(--v2-icon-icon-muted);
+  margin-bottom: 6px;
+}
+
+.ocbm-empty span {
+  color: var(--v2-text-text-muted);
+}
+
+.ocbm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  position: relative;
+  flex: none;
+  align-items: center;
+  column-gap: 8px;
+  padding-inline-end: 8px;
+  border-radius: 8px;
+}
+
+.ocbm-row:hover,
+.ocbm-row:focus-within {
+  background: var(--v2-overlay-simple-overlay-hover, color-mix(in srgb, currentColor 6%, transparent));
+}
+
+.ocbm-entry {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ocbm-pin, .ocbm-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--v2-icon-icon-muted, currentColor);
+  margin-inline-start: 6px;
+}
+
+.ocbm-handle {
+  cursor: grab;
+  height: 28px;
+  width: 20px;
+  border-radius: 4px;
+  user-select: none;
+}
+
+.ocbm-handle:hover {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.ocbm-handle svg {
+  pointer-events: none;
+}
+
+.ocbm-row[data-dragging] {
+  opacity: .45;
+}
+
+.ocbm-row[data-drop]::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.ocbm-row[data-drop="before"]::after { top: -2px; }
+.ocbm-row[data-drop="after"]::after { bottom: -2px; }
+
+.ocbm-selection {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.ocbm-selection strong {
+  font-weight: 530;
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: auto;
+}
+
+.ocbm-selection .ocbm-colors { padding: 2px 0; }
+
+.ocbm-select {
+  appearance: auto;
+  margin-inline-start: 8px;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  cursor: pointer;
+  accent-color: var(--v2-text-text-base, auto);
+}
+
+.ocbm-row[data-checked] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.ocbm-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 8px;
+  gap: 3px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  border: none;
+  background: none;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.ocbm-open:focus-visible,
+.ocbm-filters button:focus-visible,
+.ocbm-colors button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+
+.ocbm-title, .ocbm-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.ocbm-title {
+  font-weight: 530;
+}
+
+.ocbm-panel[data-compact] .ocbm-open {
+  display: flex;
+  gap: 8px;
+  padding-block: 4px;
+  min-height: 32px;
+  align-items: center;
+}
+
+.ocbm-panel[data-compact] .ocbm-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.ocbm-panel[data-compact] .ocbm-kind { flex: none; }
+
+.ocbm-open[data-ocbm-color] > span {
+  color: var(--ocbm-color);
+}
+
+/* Use the app's color scheme, including when it differs from the OS. */
+[data-ocbm-color="red"]    { --ocbm-color: light-dark(#c40d27, #ff655f); }
+[data-ocbm-color="orange"] { --ocbm-color: light-dark(#8e3900, #ff9f3c); }
+[data-ocbm-color="yellow"] { --ocbm-color: light-dark(#766400, #ffe457); }
+[data-ocbm-color="green"]  { --ocbm-color: light-dark(#006940, #67df78); }
+[data-ocbm-color="cyan"]   { --ocbm-color: light-dark(#00678a, #4ae2ef); }
+[data-ocbm-color="blue"]   { --ocbm-color: light-dark(#0055c9, #56aeff); }
+[data-ocbm-color="purple"] { --ocbm-color: light-dark(#752bc5, #b787ff); }
+[data-ocbm-color="pink"]   { --ocbm-color: light-dark(#ac117f, #ff8ad9); }
+
+.ocbm-colors {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0 0 10px 4px;
+}
+
+.ocbm-colors button {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  width: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  color: var(--v2-text-text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.ocbm-swatch > span {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ocbm-color);
+  color: light-dark(white, #161616);
+}
+
+.ocbm-preview {
+  color: var(--v2-text-text-muted);
+}
+
+.ocbm-kind {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--v2-text-text-muted);
+}
+
+.ocbm-editor {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0 8px 8px;
+}
+
+.ocbm-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ocbm-editor .ocbm-name {
+  min-width: 0;
+  width: 100%;
+}

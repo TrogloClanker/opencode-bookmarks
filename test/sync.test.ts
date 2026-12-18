@@ -1,94 +1,107 @@
-import type { ServerRef } from "@opencode/plugin/gui"
-import { describe, expect, it, vi } from "vitest"
-import { sample, library, promptBookmark } from "./fixtures"
-import { synchronize, verify } from "../src/sync"
+import { setImmediate as settle } from "node:timers/promises"
+import { expect, it } from "vitest"
+import { keyOf } from "../src/bookmarks"
+import { synchronize } from "../src/sync"
+import { host } from "./host"
+import { promptBookmark, sample } from "./fixtures"
 
-function createServer() {
-  const handlers = new Map<string, () => void>()
-  const get = vi.fn().mockResolvedValue({ id: sample.messageID, type: "assistant" })
-  const server = {
-    id: sample.server,
-    connected: true,
-    client: { session: { message: { get } } },
-    data: {
-      on(event: string, handler: (e: { data: { sessionID: string } }) => void) {
-        handlers.set(event, () => handler({ data: { sessionID: sample.sessionID } }))
-        return () => handlers.delete(event)
-      },
-    },
-  }
-  return { server: server as unknown as ServerRef, get, handlers }
-}
+const gone = { ok:false, status:404, json:{_tag:"MessageNotFoundError",sessionID:sample.sessionID,messageID:sample.messageID} }
 
-const missing = { _tag: "MessageNotFoundError", sessionID: sample.sessionID, messageID: sample.messageID }
-const other = { ...sample, messageID: "msg_003", partID: "msg_003:text:0" }
+it("routes rename and delete by server and session, even across windows", () => {
+  const remote={...sample,server:"other"}
+  const h=host([sample,remote])
+  synchronize(h.ctx,h.bookmarks)
+  expect(h.services.Server.OnEvent).toHaveBeenCalledWith("session.",{server:"*"})
+  const event={serverId:"other",data:{sessionID:sample.sessionID,title:"New"}}
+  h.serverEvent.Fire({...event,type:"session.renamed"})
+  expect(h.bookmarks.items).toEqual([sample,{...remote,sessionTitle:"New"}])
+  h.serverEvent.Fire({...event,type:"session.deleted"})
+  expect(h.bookmarks.items).toEqual([sample])
+})
 
-describe("Confirming a deletion", () => {
-  it("verifies the user message and removes only that bookmark if the prompt is deleted", async () => {
-    const { bookmarks } = library([sample, promptBookmark])
-    const { get, server } = createServer()
-    const signal = new AbortController().signal
-    get.mockResolvedValueOnce({ id: promptBookmark.messageID, type: "user" })
-    expect(await verify(server, promptBookmark, bookmarks, signal)).toBe("exists")
-    get.mockRejectedValueOnce({ ...missing, messageID: promptBookmark.messageID })
-    expect(await verify(server, promptBookmark, bookmarks, signal)).toBe("deleted")
-    expect(bookmarks.items).toEqual([sample])
-  })
+it("defers cleanup until an authoritative response after reconnect", async () => {
+  const h=host()
+  synchronize(h.ctx,h.bookmarks)
+  await settle()
+  expect(h.bookmarks.items).toEqual([sample])
+  h.read.mockResolvedValue(gone)
+  h.connected.Fire(true)
+  await settle()
+  expect(h.bookmarks.items).toEqual([])
+})
 
-  it.each([
-    new Error("offline"), { status: 404 }, { _tag: "ServiceUnavailableError" },
-    { ...missing, messageID: other.messageID }, { ...missing, sessionID: "another" },
-  ])("keeps the original when there is no matching deletion (%j)", async cause => {
-    const { bookmarks } = library([sample])
-    const { get, server } = createServer()
-    get.mockRejectedValue(cause)
-    expect(await verify(server, sample, bookmarks, new AbortController().signal)).toBe("unknown")
-    expect(bookmarks.items).toEqual([sample])
-  })
+it("does not remove a staged revert or entries from another server", async () => {
+  const remote={...sample,server:"other"}
+  const h=host([sample,remote])
+  synchronize(h.ctx,h.bookmarks)
+  const data={sessionID:sample.sessionID}
+  const before=h.read.mock.calls.length
+  h.serverEvent.Fire({type:"session.revert.staged",data,serverId:"other"})
+  expect(h.read.mock.calls.length).toBe(before)
+  h.read.mockResolvedValue(gone)
+  h.serverEvent.Fire({type:"session.revert.committed",data,serverId:"other"})
+  await settle()
+  expect(h.bookmarks.items).toEqual([sample])
+})
 
-  it("does not query a different server or an offline connection", async () => {
-    const { bookmarks } = library([sample])
-    const { get, server } = createServer()
-    for (const source of [{ ...server, connected: false }, { ...server, id: "another" }]) {
-      await verify(source, sample, bookmarks, new AbortController().signal)
-    }
-    expect(get).not.toHaveBeenCalled()
-    expect(bookmarks.items).toEqual([sample])
-  })
+const committed = { type: "session.revert.committed", serverId: sample.server, data: { sessionID: sample.sessionID } }
+const present = { ok: true, json: { data: { id: sample.messageID } } }
 
-  it("reconciles an offline deletion on startup without clearing other sessions or servers", async () => {
-    const foreign = { ...sample, server: "another" }
-    const sibling = { ...other, sessionID: "ses_other" }
-    const { bookmarks } = library([sample, sibling, foreign])
-    const { get, server } = createServer()
-    get.mockRejectedValueOnce({ _tag: "SessionNotFoundError", sessionID: sample.sessionID })
-    const dispose = synchronize(server, bookmarks)
-    await vi.waitFor(() => expect(bookmarks.items).toEqual([sibling, foreign]))
-    expect(get).toHaveBeenCalledTimes(2)
-    dispose()
-  })
+it("rechecks a message once when several reverts arrive during an older read", async () => {
+  const h = host()
+  h.read.mockResolvedValueOnce(present).mockResolvedValue(gone)
+  synchronize(h.ctx, h.bookmarks)
+  h.serverEvent.Fire(committed)
+  h.serverEvent.Fire(committed)
+  expect(h.read).toHaveBeenCalledTimes(1)
+  await settle()
+  expect(h.read).toHaveBeenCalledTimes(2)
+  expect(h.bookmarks.items).toEqual([])
+})
 
-  it("deletes only the missing message after a committed revert and releases listeners", async () => {
-    const { bookmarks } = library([sample, other])
-    const { get, server, handlers } = createServer()
-    const dispose = synchronize(server, bookmarks)
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
-    get.mockRejectedValueOnce(missing)
-    handlers.get("session.revert.committed")!()
-    await vi.waitFor(() => expect(bookmarks.items).toEqual([other]))
-    handlers.get("session.deleted")!()
-    expect(bookmarks.items).toEqual([])
-    dispose()
-    expect(handlers.size).toBe(0)
-  })
+it("checks each message once per pass across text parts and pending Undo records", async () => {
+  const part = { ...sample, partID: sample.messageID + ":text:1" }
+  const h = host([sample, part])
+  h.bookmarks.remove(keyOf(part))
+  h.read.mockResolvedValue(gone)
+  synchronize(h.ctx, h.bookmarks)
+  await settle()
+  h.events[0].actions[0].run()
+  expect(h.read).toHaveBeenCalledTimes(1)
+  expect(h.bookmarks.candidates()).toEqual([])
+})
 
-  it("ignores an obsolete check after cleanup", async () => {
-    const { bookmarks } = library([sample])
-    const { get, server } = createServer()
-    get.mockRejectedValue(missing)
-    const dispose = synchronize(server, bookmarks)
-    dispose()
-    await Promise.resolve()
-    expect(bookmarks.items).toEqual([sample])
-  })
+it("stops a queued session scan after an ID-matched session deletion", async () => {
+  const remote = { ...sample, server: "other" }
+  const h = host([sample, promptBookmark, remote])
+  h.read.mockResolvedValue({ ok: false, status: 404, json: {
+    _tag: "SessionNotFoundError", sessionID: sample.sessionID,
+  } })
+  synchronize(h.ctx, h.bookmarks)
+  h.serverEvent.Fire(committed)
+  await settle()
+  expect(h.read).toHaveBeenCalledTimes(1)
+  expect(h.bookmarks.items).toEqual([remote])
+})
+
+it.each(["dispose", "delete"])("cancels the active and queued passes on %s", async action => {
+  const h = host([sample, promptBookmark])
+  h.read.mockResolvedValue(gone)
+  synchronize(h.ctx, h.bookmarks)
+  h.serverEvent.Fire(committed)
+  if (action === "dispose") h.disposing.Fire()
+  else h.serverEvent.Fire({ ...committed, type: "session.deleted" })
+  await settle()
+  expect(h.read).toHaveBeenCalledTimes(1)
+  expect(h.bookmarks.items).toEqual(action === "dispose" ? [sample, promptBookmark] : [])
+})
+
+it("preserves an unconfirmed bookmark and still checks a queued reconnect", async () => {
+  const h = host()
+  h.read.mockResolvedValueOnce({ ok: false, status: 404, json: {} }).mockResolvedValue(present)
+  synchronize(h.ctx, h.bookmarks)
+  h.connected.Fire(true)
+  await settle()
+  expect(h.read).toHaveBeenCalledTimes(2)
+  expect(h.bookmarks.items).toEqual([sample])
 })

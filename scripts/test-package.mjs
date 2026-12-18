@@ -1,0 +1,44 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+
+const root = fileURLToPath(new URL("../", import.meta.url))
+
+test("npm pack removes retired output without replacing the watched GUI directory", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-pack-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  for (const file of ["package.json", "tsconfig.json", "README.md", "assets", "src", "test", "scripts", "native"]) {
+    fs.cpSync(path.join(root, file), path.join(dir, file), { recursive: true })
+  }
+  fs.symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"), "junction")
+  const cache = path.join(root, "dist/native")
+  if (fs.existsSync(cache)) fs.cpSync(cache, path.join(dir, "dist/native"), { recursive: true })
+
+  const retired = ["gui/old.js", "gui/icons/old.svg", "gui/bin/old-helper", "gui/old/submodule.js"]
+  for (const name of retired) {
+    const file = path.join(dir, name)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, "retired")
+  }
+  const gui = path.join(dir, "gui")
+  const before = fs.statSync(gui).ino
+  const npm = process.env.npm_execpath
+  const result = execFileSync(npm ? process.execPath : "npm", [
+    ...(npm ? [npm] : []), "pack", "--json", "--silent",
+  ], { cwd: dir, encoding: "utf8", stdio: "pipe" })
+  // npm returns either an array or an object keyed by package name.
+  const [archive] = Object.values(JSON.parse(result))
+  const files = archive.files.map(file => file.path)
+  assert.equal(fs.statSync(gui).ino, before)
+  for (const name of retired) {
+    assert(!fs.existsSync(path.join(dir, name)), name)
+    assert(!files.includes(name), name)
+  }
+  for (const name of ["gui/init.js", "gui/plugin.toml", "gui/icons/bookmark.svg", "assets/bookmarks-banner.webp"])
+    assert(files.includes(name), name)
+  assert.equal(files.filter(name => name.startsWith("gui/bin/read-v1-")).length, 6)
+})

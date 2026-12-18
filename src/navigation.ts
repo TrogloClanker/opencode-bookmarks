@@ -1,133 +1,174 @@
-import { Command, type Context } from "@opencode/plugin/gui"
-import { createEffect, createSignal, onCleanup } from "solid-js"
-import { inSession, keyOf, type Bookmark, type Bookmarks } from "./bookmarks"
+import { inSession, keyOf, type Bookmarks } from "./bookmarks"
 import { conversationOrder } from "./order"
-import { bookmarkBindings, shortcutBlocked } from "./shortcuts"
-import { originalText, verify } from "./sync"
-import { reveal } from "./timeline"
+import { attachmentNames, matchTurn, original, readMessage } from "./messages"
+import type { Bookmark, Conversation } from "./model"
 
-type Request = { visit: object; request: AbortController }
+export const viewMessageLabel = "View full message"
 
-export function registerNavigation(ctx: Context, library: Bookmarks) {
-  let navigation: (Request & { key: string }) | undefined
-  let copying: Request | undefined
-  const [last, setLast] = createSignal<{ visit: object; key: string; savedAt: number }>()
-  onCleanup(() => {
-    navigation?.request.abort()
-    copying?.request.abort()
-  })
-  createEffect(() => {
-    const visit = ctx.sessions.current()?.visit
-    if (navigation && navigation.visit !== visit) navigation.request.abort()
-    if (copying && copying.visit !== visit) copying.request.abort()
-    const previous = last()
-    if (previous && (previous.visit !== visit || library.find(previous.key)?.savedAt !== previous.savedAt)) {
-      setLast(undefined)
-    }
-  })
-
-  async function jump(item: Bookmark) {
-    const source = ctx.sessions.current()
-    if (!source || !inSession(item, source)) return
-    const { kind } = item
-    const key = keyOf(item)
-    if (navigation?.visit === source.visit && navigation.key === key && !navigation.request.signal.aborted) return
-    navigation?.request.abort()
-    const request = new AbortController()
-    navigation = { request, visit: source.visit, key }
-    const signal = AbortSignal.any([ctx.signal, request.signal])
-    const pending = setTimeout(() => {
-      if (signal.aborted) return
-      progress = ctx.toast.show({
-        title: `Loading bookmarked ${kind}…`, variant: "loading", persistent: true,
-        actions: [{ label: "Cancel", run: () => request.abort() }],
-      })
-    }, 500)
-    let progress: ReturnType<typeof ctx.toast.show> | undefined
-    try {
-      const server = source.server
-      const status = await verify(server, item, library, signal)
-      signal.throwIfAborted()
-      if (ctx.sessions.current()?.visit !== source.visit) return
-      if (status === "deleted") {
-        ctx.toast.show({ title: `The original ${kind} was deleted. Bookmark removed.` })
-        return
-      }
-      if (!server.connected && !server.data.session.message.get(item.sessionID, item.messageID)) {
-        throw new Error("OpenCode is offline. Reconnect and try again.")
-      }
-      await reveal(ctx, item, signal)
-      signal.throwIfAborted()
-      if (ctx.sessions.current()?.visit !== source.visit || library.find(key)?.savedAt !== item.savedAt) return
-      setLast({ visit: source.visit, key, savedAt: item.savedAt })
-    } catch (error) {
-      if (request.signal.aborted || ctx.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return
-      ctx.toast.show({
-        title: "Couldn’t open bookmark",
-        description: error instanceof Error ? error.message : `The ${kind} is unavailable. Try again later.`,
-        variant: "error",
-      })
-    } finally {
-      clearTimeout(pending)
-      progress?.dismiss()
-      if (navigation?.request === request) navigation = undefined
-    }
-  }
-
-  async function copy(item: Bookmark) {
-    const session = ctx.sessions.current()
-    if (!session || !inSession(item, session)) return
-    copying?.request.abort()
-    const request = new AbortController()
-    copying = { visit: session.visit, request }
-    const signal = AbortSignal.any([ctx.signal, request.signal])
-    let writing = false
-    try {
-      const text = await originalText(session.server, item, library, signal)
-      if (signal.aborted || ctx.sessions.current()?.visit !== session.visit ||
-        library.find(keyOf(item))?.savedAt !== item.savedAt) return
-      writing = true
-      await ctx.system.copy(text)
-      if (!signal.aborted) ctx.toast.show({ title: item.kind === "prompt" ? "Prompt copied" : "Response copied" })
-    } catch (error) {
-      if (signal.aborted) return
-      ctx.toast.show({
-        title: "Couldn’t copy bookmark",
-        description: writing || !(error instanceof Error) ? "Couldn’t write to the clipboard." : error.message,
-        variant: "error",
-      })
-    } finally {
-      if (copying?.request === request) copying = undefined
-    }
-  }
-
-  const keys = bookmarkBindings(ctx)
-  for (const previous of [true, false]) {
-    ctx.add(Command, {
-      id: previous ? "previous" : "next",
-      title: previous ? "Previous bookmark" : "Next bookmark",
-      section: "session",
-      hidden: true,
-      editable: true,
-      bind: previous ? keys.previous : keys.next,
-      get enabled() {
-        const session = ctx.sessions.current()
-        return !!session && library.forSession(session).length > 0
-      },
-      run() {
-        const session = ctx.sessions.current()
-        if (!session || shortcutBlocked(ctx)) return false
-        // The panel has a separate presentation order and may not even be open.
-        const items = conversationOrder(library.forSession(session), session)
-        if (!items.length) return false
-        const current = last()
-        const index = current?.visit === session.visit
-          ? items.findIndex(item => keyOf(item) === current.key && item.savedAt === current.savedAt) : -1
-        const start = previous ? items.length - 1 : 0
-        const target = items[index < 0 ? start : index + (previous ? -1 : 1)]
-        if (target) return jump({ ...target })
-      },
-    })
-  }
-  return { jump, copy }
+export function conversation(ctx: WindowContext): Conversation | undefined {
+  const session = ctx.services.Sessions.Routed()
+  if (!session) return
+  const { id, serverId, title } = session
+  return { id, serverId, title, order: () => ctx.services.Timeline.Turns(id).map(t => t.messageId) }
 }
+
+export function navigation(ctx: WindowContext, library: Bookmarks) {
+  const { Sessions, Server, Timeline, Toast } = ctx.services
+  let visit = 0
+  let nextJump = 0
+  let nextCopy = 0
+  let last: Bookmark | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let loading: ToastHandle | undefined
+  const details = ctx.CreateSignal()
+  let reader: { item: Bookmark; text: string; attachments: string[] } | undefined
+  function closeReader() {
+    nextCopy++
+    if (reader) {
+      reader = undefined
+      details.Fire()
+    }
+  }
+  function stop() {
+    nextJump++
+    if (timer !== undefined) clearTimeout(timer)
+    loading?.Dismiss()
+    loading = undefined
+  }
+  function reset() {
+    visit++
+    closeReader()
+    last = undefined
+    stop()
+  }
+  Sessions.RoutedChanged.Connect(reset)
+  ctx.Disposing.Connect(reset)
+
+  function active(s: Conversation) {
+    const current = visit
+    return () => {
+      const now = Sessions.Routed()
+      return current === visit && now?.id === s.id && now.serverId === s.serverId
+    }
+  }
+
+  async function read(item: Bookmark, mode: "view" | "copy", fromToast = false) {
+    const s = conversation(ctx)
+    if (!s || !inSession(item, s)) return
+    const here = active(s)
+    const request = ++nextCopy
+    const result = await readMessage(Server, item.server, item.sessionID, item.messageID)
+    if (!here() || request !== nextCopy || !library.isCurrent(item)) return
+    if (result.status !== "ok") {
+      if (result.status !== "unknown") {
+        library.forget(item.server, item.sessionID, result.status === "message" ? item.messageID : undefined)
+        Toast.Info("Original deleted. Bookmark removed.")
+      } else Toast.Error("Couldn’t load the original. Check your connection.")
+      return
+    }
+    const text = original(result.source, item) ?? ""
+    const attachments = item.kind === "prompt" ? attachmentNames(result.source) : []
+    if (!text.trim() && (mode === "copy" || !attachments.length)) {
+      if (attachments.length) return void Toast.Info("This prompt only contains attachments. There’s no text to copy.")
+      return void Toast.Info(mode === "view" ? "The original message has no text to display." : "This message has no text to copy.")
+    }
+    if (mode === "view") {
+      reader = { item, text, attachments }
+      // On narrow screens OpenPanel replaces the session. A row action
+      // already has the More drawer open and can render the reader in place.
+      if (fromToast || !ctx.services.Layout.Narrow())
+        ctx.services.Layout.OpenPanel("bookmarks", { sessionId: item.sessionID })
+      details.Fire()
+      return
+    }
+    ctx.services.System.CopyText(text)
+    Toast.Success(item.kind === "prompt" ? "Prompt copied" : "Response copied")
+  }
+
+  function jump(item: Bookmark) {
+    const s = conversation(ctx)
+    if (!s || !inSession(item, s)) return
+    stop()
+    closeReader()
+    last = item
+    const generation = nextJump
+    const here = active(s)
+    const current = () => generation === nextJump && here() && library.isCurrent(item)
+    const sid = item.sessionID
+    const started = Date.now()
+    let changed = started
+    let startingCount = 0
+    let observedCount = 0
+    let first = ""
+    let advanced = false
+    let label = ""
+    const fail = () => {
+      stop()
+      Toast.Show({ title: "Couldn’t reach this message", description: "Your bookmark is still saved. You can read the message in Bookmarks.",
+        duration: 12, actions: [{ label: viewMessageLabel, run: () => { if (here()) void read(item, "view", true) } }] })
+    }
+    function seek() {
+      if (generation !== nextJump) return
+      if (!current()) return stop()
+      first = Timeline.Turns(sid)[0]?.messageId ?? ""
+      startingCount = observedCount = Sessions.Routed()?.messages ?? 0
+      advanced = false
+      changed = Date.now()
+      // Ask for the exact saved step so a multi-step answer lands on its text.
+      if (!Timeline.ScrollToMessage(sid, item.messageID, { highlight: true })) return fail()
+      timer = setTimeout(check, 450)
+    }
+    function check() {
+      if (generation !== nextJump) return
+      if (!current()) return stop()
+      const anchor = Timeline.ActiveMessage()
+      const turns = Timeline.Turns(sid)
+      if (anchor === item.messageID || (item.anchorID && anchor === item.anchorID) ||
+        turns.some(t => t.messageId === item.messageID || t.messageId === item.anchorID)) return stop()
+      const sourceTurn = turns.find((t, i) => t.role === "assistant" && t.timestamp <= item.messageCreatedAt &&
+        item.messageCreatedAt < (turns[i + 1]?.timestamp || Infinity))
+      if (sourceTurn && matchTurn([item], turns, sourceTurn.messageId)) return stop()
+      // Prepending a page inside a long assistant turn replaces the first summary ID.
+      // Compare loaded message counts as well, since the old ID can disappear entirely.
+      const count = Sessions.Routed()?.messages ?? 0
+      const oldest = turns[0]?.messageId ?? ""
+      if (count > observedCount || (oldest && oldest !== first)) {
+        advanced = true
+        observedCount = Math.max(observedCount, count)
+        first = oldest
+        changed = Date.now()
+      }
+      const description = count ? count + " messages loaded" : "Looking for the original message"
+      if (label !== description) {
+        label = description
+        const options: ToastSpec = { title: "Loading earlier messages…", description, persistent: true,
+          actions: [{ label: "Stop retrying", run: () => { if (current()) stop() } }] }
+        if (loading) loading.Update(options)
+        else loading = Toast.Show(options)
+      }
+      const stalled = Date.now() - changed
+      if (Date.now() - started > 75000 || stalled > 9000) return fail()
+      if (advanced && count >= startingCount && stalled > 650) return seek()
+      timer = setTimeout(check, 380)
+    }
+    seek()
+  }
+
+  function step(direction: -1 | 1) {
+    const s = conversation(ctx)
+    if (!s) return false
+    const rows = conversationOrder(library.forSession(s), s)
+    if (!rows.length) return false
+    const old = last
+    const index = old ? rows.findIndex(b => keyOf(b) === keyOf(old) && b.savedAt === old.savedAt) : -1
+    const target = rows[index < 0 ? direction === 1 ? 0 : rows.length - 1 : index + direction]
+    if (target) jump(target)
+  }
+  return {
+    jump, step, active, closeReader,
+    copy: (item: Bookmark) => read(item, "copy"),
+    view: (item: Bookmark) => read(item, "view"),
+    reader: () => { details.Version(); return reader },
+  }
+}
+export type Navigation = ReturnType<typeof navigation>

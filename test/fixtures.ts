@@ -1,7 +1,6 @@
-import type { MountedSession, ToastOptions } from "@opencode/plugin/gui"
-import { createSignal } from "solid-js"
 import { onTestFinished } from "vitest"
-import { Bookmarks, type Bookmark } from "../src/bookmarks"
+import { Bookmarks } from "../src/bookmarks"
+import type { Bookmark, Library } from "../src/model"
 
 export const sample: Bookmark = {
   server: "sidecar",
@@ -26,12 +25,11 @@ export const promptBookmark: Bookmark = {
   savedAt: 124,
 }
 
-export function library(initial: Bookmark[] = []) {
-  const events: ToastOptions[] = []
-  const [value, set] = createSignal<{ items: readonly Bookmark[] }>({ items: initial })
+export function library(initial: Bookmark[] = [], onWrite?: () => void) {
+  const events: Parameters<ConstructorParameters<typeof Bookmarks>[1]["show"]>[0][] = []
   const store = {
-    get value() { return value() },
-    set,
+    value: { items: initial as readonly Bookmark[] },
+    set(value: Library) { this.value = value; onWrite?.() },
   }
   const bookmarks = new Bookmarks(store, {
     show(options) {
@@ -43,29 +41,6 @@ export function library(initial: Bookmark[] = []) {
   return { bookmarks, events, store }
 }
 
-export function session(id = sample.sessionID, server = sample.server, projectID = "one") {
-  return {
-    id,
-    visit: {},
-    directory: "/a/project",
-    server: {
-      id: server,
-      data: { session: {
-        get: () => ({ projectID, title: sample.sessionTitle }),
-        message: {
-          list: () => [],
-          get: (_sid: string, id: string) => id === sample.messageID ? {
-            type: "assistant", id, time: { created: sample.messageCreatedAt }, content: [
-              { type: "reasoning", text: "ignored" },
-              { type: "text", text: sample.preview },
-              { type: "tool", id: "tool_3" },
-              { type: "text", text: "Second part" },
-            ],
-          } : id === promptBookmark.messageID ? {
-            id, type: "user", time: { created: promptBookmark.messageCreatedAt }, text: promptBookmark.preview,
-          } : undefined,
-        },
-      } },
-    },
-  } as unknown as MountedSession
+export function session(id = sample.sessionID, serverId = sample.server, projectID = "one") {
+  return { id, serverId, projectID, title: sample.sessionTitle, order: (): string[] => [] }
 }

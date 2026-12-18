@@ -1,40 +1,23 @@
-import type { MountedSession, Persisted, Toasts } from "@opencode/plugin/gui"
-import { Schema } from "effect"
+import type { Bookmark, BookmarkColor, Conversation, Library } from "./model"
 import { ordered, type View } from "./order"
 
-export const bookmarkColors = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"] as const
-export type BookmarkColor = typeof bookmarkColors[number]
-
-const BookmarkSchema = Schema.Struct({
-  server: Schema.String,
-  sessionID: Schema.String,
-  sessionTitle: Schema.String,
-  kind: Schema.Literals(["prompt", "response"]),
-  messageID: Schema.String,
-  partID: Schema.String,
-  preview: Schema.String,
-  title: Schema.String,
-  color: Schema.optionalKey(Schema.Literals(bookmarkColors)),
-  pinned: Schema.optionalKey(Schema.Boolean),
-  manualPosition: Schema.optionalKey(Schema.Number),
-  messageCreatedAt: Schema.Number,
-  savedAt: Schema.Number,
-})
-export type Bookmark = typeof BookmarkSchema.Type
-export type BookmarkKind = Bookmark["kind"]
-export const LibrarySchema = Schema.Struct({ items: Schema.Array(BookmarkSchema) })
-type Library = typeof LibrarySchema.Type
-type Storage = Pick<Persisted<Library, Library>, "value" | "set">
+type Storage = { readonly value: Library; set(value: Library): void }
+type Toasts = { show(options: { title: string; description: string; duration: number; actions: { label: string; run: () => void }[] }): { dismiss(): void } }
 export const undoDuration = 5000
 
 // Tabs can be closed and sessions can move. Only the server and session ID
 // identify the conversation throughout its lifetime.
-export function inSession(item: Bookmark, session: MountedSession) {
-  return item.server === session.server.id && item.sessionID === session.id
+export function inSession(item: Bookmark, session: Conversation) {
+  return item.server === session.serverId && item.sessionID === session.id
 }
 
 export function keyOf(item: Pick<Bookmark, "server" | "sessionID" | "partID">) {
   return JSON.stringify([item.server, item.sessionID, item.partID])
+}
+
+// Saving a message again gives it the same key but a new save time.
+export function selectionOf(items: readonly Bookmark[]) {
+  return new Map(items.map(item => [keyOf(item), item.savedAt]))
 }
 
 type Removal = {
@@ -52,12 +35,16 @@ export class Bookmarks {
     return this.store.value.items
   }
 
-  forSession(session: MountedSession) {
+  forSession(session: Conversation) {
     return this.items.filter(item => inSession(item, session))
   }
 
   find(key: string) {
     return this.items.find(item => keyOf(item) === key)
+  }
+
+  isCurrent(item: Bookmark) {
+    return this.find(keyOf(item))?.savedAt === item.savedAt
   }
 
   private offerUndo(title: string, description: string, undo: () => void, onDismiss: () => void) {
@@ -82,11 +69,21 @@ export class Bookmarks {
     return dismiss
   }
 
-  toggle(item: Bookmark, notify = false) {
+  add(item: Bookmark, notify = false) {
     const key = keyOf(item)
-    if (this.find(key)) return this.remove(key)
+    // Another window may have saved the same part while its text was loading.
+    if (this.find(key)) return
     this.saveUndos.get(key)?.()
-    this.add(item)
+
+    // Include pending removals so adding a bookmark can't claim an Undo slot.
+    let last = -1
+    for (const other of this.candidates()) {
+      if (other.server === item.server && other.sessionID === item.sessionID && other.manualPosition !== undefined) {
+        last = Math.max(last, other.manualPosition)
+      }
+    }
+    this.cancelRestores(entry => keyOf(entry) === key)
+    this.insert([last < 0 ? item : { ...item, manualPosition: last + 1 }])
     if (!notify) return
 
     // A replacement with the same key belongs to a different save.
@@ -100,22 +97,27 @@ export class Bookmarks {
     this.saveUndos.set(key, dismiss)
   }
 
-  add(item: Bookmark) {
-    const key = keyOf(item)
-    // Include pending removals so adding a bookmark can't claim an Undo slot.
-    let last = -1
-    for (const other of this.candidates()) {
-      if (other.server === item.server && other.sessionID === item.sessionID && other.manualPosition !== undefined) {
-        last = Math.max(last, other.manualPosition)
-      }
-    }
-    this.cancelRestores(entry => keyOf(entry) === key)
-    this.insert([last < 0 ? item : { ...item, manualPosition: last + 1 }])
+  newBookmarks(items: readonly Bookmark[]) {
+    const known = new Set(this.items.map(keyOf))
+    return items.filter(item => {
+      const key = keyOf(item)
+      if (known.has(key)) return false
+      known.add(key)
+      return true
+    })
   }
 
-  private insert(items: readonly Bookmark[]) {
-    const existing = new Set(this.items.map(keyOf))
-    const additions = items.filter(item => !existing.has(keyOf(item)))
+  import(items: readonly Bookmark[]) {
+    const additions = this.newBookmarks(items)
+    for (const item of additions) {
+      const key = keyOf(item)
+      this.cancelRestores(entry => keyOf(entry) === key)
+    }
+    this.insert(additions)
+    return additions.length
+  }
+
+  private insert(additions: readonly Bookmark[]) {
     if (!additions.length) return
     this.store.set({ items: [...additions, ...this.items].sort((a, b) => b.savedAt - a.savedAt) })
   }
@@ -125,13 +127,10 @@ export class Bookmarks {
     this.change(item => keyOf(item) === key && item.title !== name ? { ...item, title: name } : item)
   }
 
-  setColor(key: string, color: BookmarkColor | undefined) {
-    this.setColors(new Set([key]), color)
-  }
-
-  setColors(keys: ReadonlySet<string>, color: BookmarkColor | undefined) {
+  setColors(confirmed: readonly Bookmark[], color: BookmarkColor | undefined) {
+    const selected = selectionOf(confirmed)
     this.change(item => {
-      if (!keys.has(keyOf(item)) || item.color === color) return item
+      if (selected.get(keyOf(item)) !== item.savedAt || item.color === color) return item
       const { color: _previous, ...rest } = item
       return color ? { ...rest, color } : rest
     })
@@ -157,17 +156,21 @@ export class Bookmarks {
     }, true)
   }
 
-  startManual(session: MountedSession, previous: View["sort"]) {
+  startManual(session: Conversation, previous: View["sort"]) {
     const items = this.candidates().filter(item => inSession(item, session))
-    if (!items.some(item => item.manualPosition === undefined)) return
-    const sort = items.some(item => item.manualPosition !== undefined) ? "manual" : previous
+    // Merging two saved lists can give different bookmarks the same slot.
+    // Renumber only this session, in its existing order, before moving rows.
+    const positions = new Set(items.map(item => item.manualPosition))
+    positions.delete(undefined)
+    if (positions.size === items.length) return
+    const sort = positions.size ? "manual" : previous
     const rows = ordered(items, sort, session)
     this.savePositions(new Map(rows.map((item, index) => [keyOf(item), index])))
   }
 
   // Move to the target's slot. Only permute the slots of visible peers. Hidden,
   // pinned (or unpinned) and temporarily removed entries retain their positions.
-  move(session: MountedSession, filter: View["filter"], key: string, target: string) {
+  move(session: Conversation, filter: View["filter"], key: string, target: string, placement: DropPlacement = "inside") {
     const item = this.find(key)
     if (!item || !inSession(item, session) || key === target) return
     this.startManual(session, "manual")
@@ -175,8 +178,13 @@ export class Bookmarks {
       !!row.pinned === !!item.pinned && (filter === "all" || row.kind === filter))
     const ids = peers.map(keyOf)
     const from = ids.indexOf(key)
-    const to = ids.indexOf(target)
+    let to = ids.indexOf(target)
     if (from < 0 || to < 0) return
+    // A center drop or menu move takes the target's slot. For an edge drop,
+    // account for the source row being removed before insertion.
+    if (placement === "before" && from < to) to--
+    if (placement === "after" && from > to) to++
+    if (from === to) return
     ids.splice(from, 1)
     ids.splice(to, 0, key)
     this.savePositions(new Map(ids.map((id, i) => [id, peers[i].manualPosition!])))
@@ -192,9 +200,9 @@ export class Bookmarks {
     this.removeWhere(item => keyOf(item) === key)
   }
 
-  removeAll(session: MountedSession, confirmed = this.forSession(session)) {
+  removeAll(session: Conversation, confirmed = this.forSession(session)) {
     // Keep bookmarks added or saved again while the confirmation was open.
-    const selected = new Map(confirmed.map(item => [keyOf(item), item.savedAt]))
+    const selected = selectionOf(confirmed)
     this.removeWhere(item => inSession(item, session) && selected.get(keyOf(item)) === item.savedAt)
   }
 
@@ -218,7 +226,7 @@ export class Bookmarks {
     const dismiss = this.offerUndo(
       items.length === 1 ? "Bookmark removed" : `${items.length} bookmarks removed`,
       items.length === 1 ? items[0].title || items[0].preview : items[0].sessionTitle,
-      () => this.insert(batch.items),
+      () => this.insert(this.newBookmarks(batch.items)),
       () => this.removed.delete(batch),
     )
     const batch = { items, dismiss }

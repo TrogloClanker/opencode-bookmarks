@@ -1,17 +1,8 @@
 {
+  "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js",
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "types": ["node", "vite/client"]
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true,
+    "types": ["node"], "skipLibCheck": true, "noEmit": true
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

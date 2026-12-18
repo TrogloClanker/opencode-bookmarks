@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { Schema } from "effect"
-import { bookmarkColors, keyOf, LibrarySchema, undoDuration } from "../src/bookmarks"
-import { preview } from "../src/messages"
+import { keyOf, undoDuration } from "../src/bookmarks"
+import { preview, bookmarkColors, decodeLibrary } from "../src/model"
 import { library, promptBookmark, sample, session } from "./fixtures"
 
 const key = keyOf(sample)
@@ -26,28 +25,28 @@ describe("Session bookmarks", () => {
     const { bookmarks, store } = library()
     bookmarks.add(named)
     bookmarks.add(promptBookmark)
-    const decoded = Schema.decodeUnknownSync(LibrarySchema)(JSON.parse(JSON.stringify(store.value)))
+    const decoded = decodeLibrary(JSON.parse(JSON.stringify(store.value)))
     expect(decoded.items).toEqual([promptBookmark, named])
   })
 
   it.each(["kind", "messageCreatedAt"] as const)("requires %s on every stored bookmark", field => {
     const { [field]: _omitted, ...incomplete } = sample
-    expect(() => Schema.decodeUnknownSync(LibrarySchema)({ items: [incomplete] })).toThrow()
+    expect(() => decodeLibrary({ items: [incomplete] })).toThrow()
   })
 
   it("persists exactly eight bookmark colors and preserves them through rename and Undo", () => {
     const { bookmarks, events, store } = library([promptBookmark, sample])
     expect(new Set(bookmarkColors).size).toBe(8)
     for (const color of bookmarkColors) {
-      bookmarks.setColor(key, color)
-      const saved = Schema.decodeUnknownSync(LibrarySchema)(JSON.parse(JSON.stringify(store.value)))
+      bookmarks.setColors([sample], color)
+      const saved = decodeLibrary(JSON.parse(JSON.stringify(store.value)))
       expect(saved.items).toEqual([promptBookmark, { ...sample, color }])
     }
     bookmarks.rename(key, named.title)
     bookmarks.remove(key)
     events[0].actions![0].run()
     expect(bookmarks.find(key)).toEqual({ ...named, color: bookmarkColors.at(-1) })
-    bookmarks.setColor(key, undefined)
+    bookmarks.setColors([sample], undefined)
     expect(bookmarks.find(key)).toEqual(named)
     expect(bookmarks.find(key)).not.toHaveProperty("color")
   })
@@ -184,7 +183,7 @@ describe("Immediate removal", () => {
   it("releases timers and disables both kinds of Undo when the plugin unloads", () => {
     vi.useFakeTimers()
     const { bookmarks, events } = library([promptBookmark])
-    bookmarks.toggle(sample, true)
+    bookmarks.add(sample, true)
     bookmarks.remove(keyOf(promptBookmark))
     expect(vi.getTimerCount()).toBe(2)
     bookmarks.dispose()

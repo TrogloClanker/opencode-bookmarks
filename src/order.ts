@@ -1,7 +1,5 @@
-import type { MountedSession, Persisted } from "@opencode/plugin/gui"
-import { Schema } from "effect"
-import type { Bookmark } from "./bookmarks"
-import { textOrdinal } from "./messages"
+import type { Bookmark, Conversation } from "./model"
+import { textOrdinal } from "./model"
 
 export const sortOptions = [
   { sort: "newest", label: "Newest saved" },
@@ -16,30 +14,34 @@ export const filters = [
   { kind: "response", label: "Responses" },
 ] as const
 
-export const ViewSchema = Schema.Struct({
-  filter: Schema.Literals(filters.map(option => option.kind)),
-  sort: Schema.Literals(sortOptions.map(option => option.sort)),
-  compact: Schema.Boolean,
-})
-export type View = typeof ViewSchema.Type
-export type SessionView = (session: MountedSession) => Pick<Persisted<View>, "value" | "update">
+export interface View {
+  filter: typeof filters[number]["kind"]
+  sort: typeof sortOptions[number]["sort"]
+  compact: boolean
+}
+
+export function readView(view: View): View {
+  return view && filters.some(f => f.kind === view.filter) &&
+    sortOptions.some(s => s.sort === view.sort) && typeof view.compact === "boolean" ? view : defaultView
+}
+
 export const defaultView: View = { filter: "all", sort: "newest", compact: false }
 
-export function conversationOrder(items: readonly Bookmark[], session: MountedSession) {
+export function conversationOrder(items: readonly Bookmark[], session: Conversation) {
   let loaded: Map<string, number> | undefined
   return [...items].sort((a, b) => {
     if (a.messageID === b.messageID) return textOrdinal(a.partID) - textOrdinal(b.partID)
     const byTime = a.messageCreatedAt - b.messageCreatedAt
     if (byTime) return byTime
     // Only consult the loaded timeline when different messages share a timestamp.
-    loaded ??= new Map(session.server.data.session.message.list(session.id).map((message, index) => [message.id, index]))
+    loaded ??= new Map((session.order?.() ?? []).map((id, index) => [id, index]))
     const ai = loaded.get(a.messageID) ?? Infinity
     const bi = loaded.get(b.messageID) ?? Infinity
     return ai - bi || (a.messageID < b.messageID ? -1 : 1)
   })
 }
 
-export function ordered(items: readonly Bookmark[], sort: View["sort"], session: MountedSession) {
+export function ordered(items: readonly Bookmark[], sort: View["sort"], session: Conversation) {
   switch (sort) {
     case "newest": return [...items].sort((a, b) => b.savedAt - a.savedAt)
     case "oldest": return [...items].sort((a, b) => a.savedAt - b.savedAt)
@@ -51,7 +53,7 @@ export function ordered(items: readonly Bookmark[], sort: View["sort"], session:
   }
 }
 
-export function panelOrder(items: readonly Bookmark[], sort: View["sort"], session: MountedSession) {
+export function panelOrder(items: readonly Bookmark[], sort: View["sort"], session: Conversation) {
   const rows = ordered(items, sort, session)
   return [...rows.filter(row => row.pinned), ...rows.filter(row => !row.pinned)]
 }

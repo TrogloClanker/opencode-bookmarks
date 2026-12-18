@@ -94,6 +94,7 @@ describe("Native registration", () => {
   it.each([
     ["2.6.1", -38],
     ["2.6.3", -37],
+    ["2.6.4", -37],
   ] as const)("uses the measured H1 spacing on %s only for the latest response", (version, top) => {
     const h = setup()
     h.services.App.Version = version
@@ -102,7 +103,7 @@ describe("Native registration", () => {
     expect(h.footer("old").child.pin?.top).toBe(-24)
     expect(h.footer().child.pin?.top).toBe(top)
   })
-  it.each(["2.6.1", "2.6.3"])("keeps the bookmark beside Copy on %s when a session shrinks and expands", version => {
+  it.each(["2.6.1", "2.6.3", "2.6.4"])("keeps the bookmark beside Copy on %s when a session shrinks and expands", version => {
     const h = setup()
     h.services.App.Version = version
     h.turns.mockReturnValue([turn("old"), { ...turn("prompt"), role: "user" }, turn("reply")])
@@ -122,10 +123,12 @@ describe("Native registration", () => {
     ["2.6.1", false, "rtl"],
     ["2.6.3", true, "rtl"],
     ["2.6.3", false, "rtl"],
+    ["2.6.4", true, "rtl"],
+    ["2.6.4", false, "rtl"],
     ["2.6.0", false, "ltr"],
     ["2.6.2", true, "ltr"],
     ["2.6.2", false, "ltr"],
-    ["2.6.4", false, "ltr"],
+    ["2.6.5", false, "ltr"],
     ["2.7.0", false, "ltr"],
   ] as const)("keeps the normal footer on %s with narrow=%s and direction=%s", (version, narrow, direction) => {
     const h = setup()

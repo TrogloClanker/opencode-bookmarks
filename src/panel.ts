@@ -1,7 +1,6 @@
 import { keyOf, selectionOf, type Bookmarks } from "./bookmarks"
 import { bookmarkPalette, colorPicker, initialSwatch } from "./colors"
 import type { Bookmark, Library } from "./model"
-import { registerImport } from "./import"
 import { registerMenus, type MenuAction } from "./menus"
 import { conversation, viewMessageLabel, type Navigation } from "./navigation"
 import { defaultView, filters, panelOrder, readView, sortOptions, type View as Preferences } from "./order"
@@ -56,14 +55,13 @@ export function registerPanel(ctx: WindowContext, ui: UiLibrary, library: Bookma
     if (!selection.size) closePicker()
   })
 
-  const importer = registerImport(ctx, library)
   const icon = "opencode-response-bookmarks:bookmark"
 
   ctx.AddPanel({
     id: "bookmarks", title: "Bookmarks", icon, launcher: false, width: 424,
     mobile: { kind: "drawer", title: "Bookmarks", icon, order: 30 },
     onClose: () => { menus.close(); select(); nav.closeReader() },
-    onFocus() { closePicker(); return importer.check() },
+    onFocus: closePicker,
     closed: { title: "Bookmarks", icon },
     render(view, props) {
       const current = conversation(ctx)
@@ -176,7 +174,6 @@ export function registerPanel(ctx: WindowContext, ui: UiLibrary, library: Bookma
                 run: () => setView({ compact: !compact }) },
               { id: "select", title: "Select bookmarks", icon: "checklist", enabled: !!rows.length,
                 run: () => select(new Map()) },
-              { id: "import", title: "Import v1 bookmarks", icon: "download", visible: importer.visible, run: importer.run },
             ] },
             { title: "Cleanup", items: [
               { id: "prompt", title: "Remove All Prompt Bookmarks", icon: "trash", danger: true,
@@ -188,8 +185,6 @@ export function registerPanel(ctx: WindowContext, ui: UiLibrary, library: Bookma
               enabled: !!all.length, run: () => remove("all") }] },
           ],
         }, here)
-        // A restored tab can open its options before it gets a focus event.
-        return importer.check()
       }
 
       function viewMessage(item: Bookmark) {

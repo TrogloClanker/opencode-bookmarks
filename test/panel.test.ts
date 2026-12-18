@@ -2,7 +2,7 @@ import { expect, it } from "vitest"
 import { keyOf } from "../src/bookmarks"
 import { registerPanel } from "../src/panel"
 import { bookmarkColors } from "../src/model"
-import { host, legacyStore } from "./host"
+import { host } from "./host"
 import { promptBookmark, sample } from "./fixtures"
 
 interface Control {
@@ -124,7 +124,6 @@ it("hides reader buttons in selection mode and ignores stale presses", async () 
   const h = setup()
   const view = h.render().find(n => n.icon === "eye")!.onPress!
   await h.press("bookmarks-options", "select")
-  h.read.mockClear() // The options menu checks for a v1 import.
   expect(h.render().some(n => n.icon === "eye")).toBe(false)
   await view()
   await h.press("Done")
@@ -463,87 +462,22 @@ it("cancels a removal when the user changes session during confirmation",async()
   expect(h.bookmarks.items).toHaveLength(3)
 })
 
-it("offers recovery from the single import command and merges a backup only after confirmation", async () => {
+it("opens the panel and menu without any v1 checks, dialogs or downloads", async () => {
   const h = setup()
-  legacyStore(h, [], { code: 2 })
-  h.services.Dialog.PromptAsync.mockResolvedValue(JSON.stringify({ version: 1, format: "opencode-response-bookmarks", items: [sample] }))
-  h.services.Dialog.ConfirmAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-  await h.commands.import.run()
-  await h.toastAction("Use JSON backup")
-  expect(h.bookmarks.items).toHaveLength(3)
-  await h.commands.import.run()
-  await h.toastAction("Use JSON backup")
-  expect(h.bookmarks.items).toContainEqual({ ...sample, server: "local" })
-})
-
-it.each([0, 2, 3])("silently hides import for empty, missing or unreadable v1 data (status %i)", async code => {
-  const h = setup()
-  legacyStore(h, [], { code })
+  const { App, Dialog, Http, Process } = h.services
+  for (const complete of [false, true]) {
+    h.values.set("v1MigrationComplete", complete)
+    await h.panels.bookmarks.onFocus!({} as PanelProps)
+    await h.press("bookmarks-options")
+    expect(h.item("import")).toBeUndefined()
+    expect(h.item("manual")).toBeDefined()
+  }
   expect(h.read).not.toHaveBeenCalled()
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-  expect(h.services.Toast.Show).not.toHaveBeenCalled()
-  expect(h.services.Toast.Info).not.toHaveBeenCalled()
-  expect(h.services.Toast.Error).not.toHaveBeenCalled()
-  expect(h.services.Dialog.ConfirmAsync).not.toHaveBeenCalled()
-  expect(h.services.Dialog.PromptAsync).not.toHaveBeenCalled()
-  expect(Object.keys(h.commands).filter(id => id.startsWith("import"))).toEqual(["import"])
-})
-
-it("recognizes an earlier migration despite title edits and keeps the menu hidden after deletion", async () => {
-  const h = setup()
-  h.bookmarks.add({ ...sample, server: "local", title: "Keep my title" })
-  legacyStore(h, [sample, sample])
-  await h.panels.bookmarks.onFocus!({} as PanelProps)
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-  expect(h.read).toHaveBeenCalledOnce()
-  h.bookmarks.forget("local", sample.sessionID)
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-  legacyStore(h, [sample, promptBookmark])
-  h.services.Dialog.ConfirmAsync.mockResolvedValue(false)
-  await h.commands.import.run()
-  expect(h.services.Dialog.ConfirmAsync).toHaveBeenCalledOnce()
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-  expect(h.read).toHaveBeenCalledTimes(2)
-})
-
-it("shows import for missing entries in any session and hides it after a confirmed import", async () => {
-  const h = setup()
-  h.bookmarks.add({ ...sample, server: "local" })
-  legacyStore(h, [sample, { ...promptBookmark, sessionID: "different" }])
-  h.services.Dialog.ConfirmAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
-  await h.press("bookmarks-options")
-  expect(h.item("import")?.children?.map(c => c.icon)).toContain("download")
-  expect(h.services.Dialog.ConfirmAsync).not.toHaveBeenCalled()
-  expect(h.bookmarks.items).toHaveLength(4)
-  await h.press("bookmarks-options", "import")
-  expect(h.bookmarks.items).toHaveLength(4)
-  await h.press("bookmarks-options", "import")
-  expect(h.read).toHaveBeenCalledWith("GET", "/api/plugin/gui?id=opencode-response-bookmarks",
-    null, expect.objectContaining({ server: "local", directory: "/app/data/bookmarks" }))
-  expect(h.services.Dialog.PromptAsync).not.toHaveBeenCalled()
-  expect(h.opened()).toBeUndefined()
-  expect(h.bookmarks.items).toHaveLength(5)
-  h.bookmarks.forget("local", "different")
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-})
-
-it("recovers from the menu if the reader fails after a successful background check", async () => {
-  const h = setup()
-  legacyStore(h, [sample])
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeDefined()
-  legacyStore(h, [], { code: 3 })
-  h.services.Dialog.PromptAsync.mockResolvedValue(JSON.stringify({version:1,format:"opencode-response-bookmarks",items:[sample]}))
-  h.services.Dialog.ConfirmAsync.mockResolvedValue(true)
-  await h.press("bookmarks-options", "import")
-  await h.toastAction("Use JSON backup")
-  h.bookmarks.forget("local", sample.sessionID)
-  await h.press("bookmarks-options")
-  expect(h.item("import")).toBeUndefined()
-  expect(h.read).toHaveBeenCalledTimes(2)
+  expect(App.PluginDataDir).not.toHaveBeenCalled()
+  expect(App.ReadDataBytesAsync).not.toHaveBeenCalled()
+  expect(Process.RunAsync).not.toHaveBeenCalled()
+  expect(Http.FetchAsync).not.toHaveBeenCalled()
+  expect(Dialog.SelectAsync).not.toHaveBeenCalled()
+  expect(Dialog.ConfirmAsync).not.toHaveBeenCalled()
+  expect(h.bookmarks.items).toHaveLength(3)
 })

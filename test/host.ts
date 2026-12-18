@@ -31,7 +31,12 @@ export function host(items: Bookmark[] = [sample], values = new Map<string, unkn
   const theme = { dark: true }
   let open: PopoverOpenSpec | undefined
   const services = {
-    App: { Platform: "macos", Version: "2.6.3", PluginDataDir: () => "/app/data/bookmarks" },
+    App: {
+      Platform: "macos", Version: "2.6.4", PluginDataDir: vi.fn(() => "/app/data/bookmarks"),
+      ReadDataBytesAsync: vi.fn<(name: string) => Promise<Uint8Array | null>>().mockResolvedValue(null),
+      WriteDataFileAsync: vi.fn<(name: string, data: Uint8Array) => Promise<WriteFileResult>>(),
+    },
+    Http: { FetchAsync: vi.fn<(request: HttpRequest) => Promise<Partial<HttpResponse>>>() },
     Process: { RunAsync: vi.fn<(spec: ProcessSpec) => Promise<ProcessOutput>>() },
     I18n: { Direction: vi.fn(() => "ltr") },
     Theme: {
@@ -50,7 +55,7 @@ export function host(items: Bookmark[] = [sample], values = new Map<string, unkn
     Timeline: { ActiveMessage: vi.fn(), Turns: turns, ScrollToMessage: scroll, Changed: signal() },
     Layout: { OpenPanel: vi.fn(), HidePanel: vi.fn(), Focus: vi.fn(), PanelState: vi.fn(() => "visible"),
       Narrow: vi.fn(() => false), RegionFocused: vi.fn(() => false) },
-    Dialog: { AnyOpen: vi.fn(() => false), ConfirmAsync: vi.fn(), PromptAsync: vi.fn() },
+    Dialog: { AnyOpen: vi.fn(() => false), SelectAsync: vi.fn(), ConfirmAsync: vi.fn(), PromptAsync: vi.fn() },
     Popover: {
       Open: vi.fn((spec: PopoverOpenSpec) => { open = spec }),
       IsOpen: (id: string) => open?.id === id,
@@ -94,13 +99,4 @@ export function host(items: Bookmark[] = [sample], values = new Map<string, unkn
   }
   return { ctx, nav, services, commands, menus, panels, popovers, opened: () => open, slots, events, bookmarks, store, values,
     theme, routed, route, disposing, serverEvent, connected, read, scroll, turns, toast, toastAction }
-}
-
-export function legacyStore(h: ReturnType<typeof host>, items: unknown[],
-  { directory = "/apps/bookmarks/gui", arch = "arm64", code = 0 } = {}) {
-  const descriptor = { directory, manifest: directory + "/plugin.toml" }
-  h.read.mockResolvedValue({ ok: true, status: 200, json: { data: descriptor } })
-  const result = { ok: true, code: 0, stdout: arch + "\n", stderr: "", timedOut: false }
-  h.services.Process.RunAsync.mockImplementation(async ({ program }) => program === "/usr/bin/uname"
-    ? result : { ...result, ok: code === 0, code, stdout: JSON.stringify({ items }) })
 }

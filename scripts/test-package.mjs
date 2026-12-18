@@ -15,10 +15,8 @@ test("npm pack removes retired output without replacing the watched GUI director
     fs.cpSync(path.join(root, file), path.join(dir, file), { recursive: true })
   }
   fs.symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"), "junction")
-  const cache = path.join(root, "dist/native")
-  if (fs.existsSync(cache)) fs.cpSync(cache, path.join(dir, "dist/native"), { recursive: true })
 
-  const retired = ["gui/old.js", "gui/icons/old.svg", "gui/bin/old-helper", "gui/old/submodule.js"]
+  const retired = ["gui/old.js", "gui/icons/old.svg", "gui/bin/read-v1-macos-arm64", "gui/old/submodule.js"]
   for (const name of retired) {
     const file = path.join(dir, name)
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -40,5 +38,8 @@ test("npm pack removes retired output without replacing the watched GUI director
   }
   for (const name of ["gui/init.js", "gui/plugin.toml", "gui/icons/bookmark.svg", "assets/bookmarks-banner.webp"])
     assert(files.includes(name), name)
-  assert.equal(files.filter(name => name.startsWith("gui/bin/read-v1-")).length, 6)
+  assert(files.includes("gui/reader.js"))
+  assert(files.includes("gui/THIRD-PARTY-NOTICES.txt"))
+  assert(!files.some(name => name.startsWith("gui/bin/") || name.includes("read-v1-") || name.endsWith(".exe")))
+  assert(!fs.existsSync(path.join(dir, "dist/native")))
 })

@@ -1,6 +1,7 @@
 import ui = require("@opencode/ui")
 import { Bookmarks } from "./bookmarks"
 import { registerActions } from "./actions"
+import { registerImport } from "./import"
 import { navigation } from "./navigation"
 import { synchronize } from "./sync"
 import { registerPanel } from "./panel"
@@ -31,6 +32,7 @@ export function registerWindow(ctx: WindowContext) {
   ctx.Disposing.Connect(() => library.dispose())
   const nav = navigation(ctx, library)
   registerActions(ctx, ui, library, nav)
+  registerImport(ctx, library)
   registerPanel(ctx, ui, library, nav)
   synchronize(ctx, library)
 }

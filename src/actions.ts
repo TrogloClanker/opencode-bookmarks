@@ -18,6 +18,7 @@ export function bindings(mac: boolean) {
 const inlineFooterLayouts = new Map([
   ["2.6.1", { h1Gap: 11 }],
   ["2.6.3", { h1Gap: 12 }],
+  ["2.6.4", { h1Gap: 12 }],
 ])
 
 // Desktop puts the plugin footer 4pt below the response (timeline/tail.rs).

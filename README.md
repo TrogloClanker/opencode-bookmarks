@@ -2,7 +2,7 @@
 
 Save prompts and responses, then jump back to them from the right panel. Each session keeps its own bookmarks, even after you close the tab.
 
-Bookmarks **2.0.0** supports **OpenCode Desktop 2.6.3** and has been tested on macOS. The banner shows Bookmarks 1.0.0 on OpenCode Desktop 2.5.1.
+Bookmarks **2.0.1** supports **OpenCode Desktop 2.6.4 and 2.6.3**. We tested this patch on macOS with 2.6.4. The banner shows Bookmarks 1.0.0 on OpenCode Desktop 2.5.1.
 
 ## Install
 
@@ -18,17 +18,20 @@ Bookmarks **2.0.0** supports **OpenCode Desktop 2.6.3** and has been tested on m
    }
    ```
 
-3. Enable **Bookmarks** in OpenCode. It requests permission to run local processes for the v1 importer. In a session, choose **+ → Bookmarks** in the right panel or run **Toggle Bookmarks**.
+3. Enable **Bookmarks** in OpenCode. In a session, choose **+ → Bookmarks** in the right panel or run **Toggle Bookmarks**.
+
+OpenCode asks for network and process permissions when you enable the plugin. Bookmarks uses them only for the optional v1 reader. You can use all other features without downloading it.
 
 In a narrow window, use **More → Bookmarks**. Choose a bookmark to highlight its message behind the drawer. Press **Esc** or click outside to dismiss the drawer.
 
-## Bring over bookmarks from 2.5.1
+## Import v1 bookmarks (optional)
 
-Open **Bookmarks → ⋯** and choose **Import v1 bookmarks** if it appears. Review the counts and select **Import**. The plugin skips duplicates, keeps existing edits and puts new bookmarks in their original sessions.
+To bring over bookmarks from OpenCode Desktop 2.5.1, run **Import v1 bookmarks** from the command palette. There are two ways to import.
 
-Once all v1 bookmarks are saved, the menu option stays hidden even if you delete some later. To restore them, run **Import v1 bookmarks** from the command palette. The bundled reader opens the old local database read-only on macOS, Windows and Linux (x64 and ARM64).
+- **Read from this computer** requires Desktop 2.6.4 or newer. Choose **Download and run** to get the reader for your platform from GitHub. Bookmarks verifies its SHA-256 checksum, caches it and opens the old database read-only. The reader runs locally on macOS, Windows and Linux (x64 and ARM64).
+- **Use JSON backup** lets you paste a v1 export offline, including on Desktop 2.6.3.
 
-If the reader fails or finds no bookmarks, choose **Use JSON backup** in the notification. Paste your private v1 export, review the counts and confirm the import.
+Review the counts and choose **Import** to add missing bookmarks to their original sessions. Existing bookmarks keep their edits. Cancelling leaves your bookmarks unchanged.
 
 <a name="desktop-smoke-test"></a>
 
@@ -62,6 +65,8 @@ OpenCode stores bookmarks locally. Previews and custom titles can contain sensit
 
 ## Building from source
 
-Use Node.js 22.13 or newer, npm, Zig (tested with 0.17.0) and `unzip` (`tar` on Windows). Run `npm ci` and `npm run build`. The first build downloads the [SQLite amalgamation](https://www.sqlite.org/download.html), verifies its SHA3-256 checksum and builds all six readers. Run `npm run check`, `npm test` and `npm run test:native` to check the plugin and the reader for your machine.
+Use Node.js 22.13 or newer and npm. Run `npm ci` and `npm run build`. Run `npm run check` and `npm test` to check the plugin.
 
-Run `npm run test:package` to verify that a rebuild excludes obsolete files from the archive. Run `npm run test:desktop` to check the interface against OpenCode Desktop 2.6.3 in temporary profiles with synthetic messages. On macOS the suite looks in `/Applications/OpenCode.app`. For another installation, set `OPENCODE_DESKTOP` to the absolute path of the Desktop executable.
+Run `npm run test:package` to verify that a rebuild excludes obsolete files from the archive. Run `npm run test:desktop` to check the interface against OpenCode Desktop 2.6.4 in temporary profiles with synthetic messages. On macOS the suite looks in `/Applications/OpenCode.app`. For another installation, set `OPENCODE_DESKTOP` to the absolute path of the Desktop executable.
+
+When releasing new readers, run `npm run build:readers` with Zig and `unzip` (`tar` on Windows), then `npm run test:native`. This updates `native/readers.json`. Build the plugin with those checksums and attach the six files in `release/<tag>/bin/` individually to the matching GitHub release.

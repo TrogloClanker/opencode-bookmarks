@@ -2,7 +2,6 @@ export type MenuAction = {
   id: string
   title: string
   icon: string
-  visible?: () => boolean
   enabled?: boolean
   danger?: boolean
   checked?: boolean
@@ -47,7 +46,6 @@ export function registerMenus(ctx: WindowContext, ui: UiLibrary) {
         role: "heading", size: 11, weight: "medium", color: "text-faint", lineHeight: 16, px: 12, py: 4,
       }))
       section.items.forEach(item => {
-        if (item.visible && !item.visible()) return
         const key = "bookmark-menu-" + item.id
         const hover = (event: UiEvent) => {
           if (event.entered && request === active && Popover.IsOpen(root)) Layout.Focus(key)

@@ -2,7 +2,7 @@
 // has no HTTP API. Serve only reads of the corresponding synthetic messages.
 const plugin = require("@opencode/plugin")
 const { registerWindow } = require("./window")
-const { sid, messages } = require("./data")
+const { sid, messages, openImport } = require("./data")
 
 module.exports = plugin.defineWindow(ctx => {
   const server = Object.create(ctx.services.Server, {
@@ -12,5 +12,12 @@ module.exports = plugin.defineWindow(ctx => {
     } },
   })
   const services = Object.create(ctx.services, { Server: { value: server } })
-  registerWindow(Object.create(ctx, { services: { value: services } }))
+  const window = Object.create(ctx, { services: { value: services } })
+  if (openImport) {
+    Object.defineProperty(window, "AddCommand", { value(command) {
+      if (command.id === "import") task.delay(0.35, () => command.run())
+      return ctx.AddCommand(command)
+    } })
+  }
+  registerWindow(window)
 })

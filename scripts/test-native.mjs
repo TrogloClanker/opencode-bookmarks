@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -9,8 +10,20 @@ import { fileURLToPath } from "node:url"
 
 const osName = { darwin: "macos", win32: "windows", linux: "linux" }[process.platform]
 const ext = osName === "windows" ? ".exe" : ""
-const bin = fileURLToPath(new URL("../gui/bin/read-v1-" + osName + "-" + process.arch + ext, import.meta.url))
+const { tag, readers } = JSON.parse(fs.readFileSync(new URL("../native/readers.json", import.meta.url)))
+const dir = fileURLToPath(new URL("../release/" + tag + "/bin/", import.meta.url))
+const bin = path.join(dir, "read-v1-" + osName + "-" + process.arch + ext)
 const value = JSON.stringify({ items: [{ title: "Résumé 🔖" }] })
+
+test("the six standalone assets match the checksums shipped in the plugin", () => {
+  assert.equal(readers.length, 6)
+  assert.deepEqual(fs.readdirSync(dir).sort(), readers.map(r => r.name))
+  for (const { name, size, sha256 } of readers) {
+    const data = fs.readFileSync(path.join(dir, name))
+    assert.equal(data.length, size)
+    assert.equal(createHash("sha256").update(data).digest("hex"), sha256)
+  }
+})
 
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bookmarks #100% ąć-"))

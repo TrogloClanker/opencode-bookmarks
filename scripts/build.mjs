@@ -3,13 +3,12 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { compileGui } from "./compile.mjs"
-import { buildHelpers } from "./native.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-build-"))
 
 // Desktop can watch gui/ directly. Keep the directory in place and only
-// retire obsolete output after all modules and helpers have built.
+// retire obsolete output after all modules have built.
 function publish(source, target) {
   fs.mkdirSync(target, { recursive: true })
   if (!fs.lstatSync(target).isDirectory()) throw new Error("Expected an output directory: " + target)
@@ -26,7 +25,6 @@ function publish(source, target) {
 
 try {
   compileGui(staging)
-  await buildHelpers(root, staging)
   publish(staging, path.join(root, "gui"))
 } finally {
   fs.rmSync(staging, { recursive: true, force: true })

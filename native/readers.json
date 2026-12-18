@@ -1,0 +1,35 @@
+{
+  "tag": "v2.0.1",
+  "readers": [
+    {
+      "name": "read-v1-linux-arm64",
+      "size": 798784,
+      "sha256": "eeed988e9ade7c00cbd37e9f347761a0934514fe4334ca5e3962a1fb90b37373"
+    },
+    {
+      "name": "read-v1-linux-x64",
+      "size": 808072,
+      "sha256": "80a2662a5616f9f81a5c433b8bb001ea3e816f8564d287c14d5c0774adda4c92"
+    },
+    {
+      "name": "read-v1-macos-arm64",
+      "size": 886584,
+      "sha256": "febbace37e32e05f99aedfa79139e3714f8079792ebf4c8184b6c99551a3c9ff"
+    },
+    {
+      "name": "read-v1-macos-x64",
+      "size": 780916,
+      "sha256": "a65b2a0ade9734e425b6c2a01c1e6092a897e034fd7bc6b6da30a05ca8d394e7"
+    },
+    {
+      "name": "read-v1-windows-arm64.exe",
+      "size": 733696,
+      "sha256": "4474d1fdf10f3344defdb836b1c1057a2c56744470ba8f954648d5022cd864b5"
+    },
+    {
+      "name": "read-v1-windows-x64.exe",
+      "size": 816640,
+      "sha256": "c31ba0f5bcb8af5f38e28927302aaeeeb11a015b8f1b6a2d04f89b821a8ab8a1"
+    }
+  ]
+}

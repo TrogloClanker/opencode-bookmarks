@@ -26,7 +26,7 @@ const [, first, prompt, last] = conversation().messages[sid]
 const row = m => "bookmark-row-" + m.id + (m.type === "assistant" ? ":text:0" : "")
 const options = m => tap(row(m) + "-options", 1.67)
 
-function run({ text, width = 1120, height = 910, theme = "dark", events = [], files = false, offline = false,
+function run({ text, width = 1120, height = 910, theme = "dark", events = [], files = false, openImport = false, offline = openImport,
   customTheme } = {}) {
   const dir = fs.mkdtempSync(path.join(root, "case-"))
   const config = path.join(dir, "config")
@@ -39,7 +39,7 @@ function run({ text, width = 1120, height = 910, theme = "dark", events = [], fi
   if (offline) {
     fs.cpSync(gui, plugin, { recursive: true })
     fs.copyFileSync(new URL("./host.cjs", import.meta.url), path.join(plugin, "init.js"))
-    const data = { sid, messages: fixture.messages[sid] }
+    const data = { sid, messages: fixture.messages[sid], openImport }
     fs.writeFileSync(path.join(plugin, "data.js"), "module.exports = " + JSON.stringify(data))
   }
   fs.writeFileSync(path.join(dir, "fixture.json"), JSON.stringify(fixture))
@@ -51,7 +51,8 @@ function run({ text, width = 1120, height = 910, theme = "dark", events = [], fi
     "--frames", String(frames), "--script", "keys.json", "--tree", "ui.json", "--snap", "ui.png",
   ], {
     cwd: dir, timeout: 30000, stdio: "pipe",
-    env: { ...process.env, RUNE_DIRS_ROOT: path.join(dir, "profile"), OPENCODE_CONFIG_DIR: config },
+    // Keep CPU detection independent of the user's shell initialization.
+    env: { ...process.env, HOME: dir, RUNE_DIRS_ROOT: path.join(dir, "profile"), OPENCODE_CONFIG_DIR: config },
   })
   const { elements } = JSON.parse(fs.readFileSync(path.join(dir, "ui.json"), "utf8"))
   const get = key => {
@@ -62,12 +63,18 @@ function run({ text, width = 1120, height = 910, theme = "dark", events = [], fi
   return { elements, get }
 }
 
-for (const [width, theme] of [[1120, "dark"], [420, "light"]]) {
-  for (const [ending, text] of Object.entries({
-    prose: "All tests passed.", h1: "# Heading", h2: "## Heading", h3: "### Heading",
-    code: "```ts\nrun()\n```", table: "| A | B |\n|---|---|\n| 1 | 2 |",
-    divider: "Done.\n\n---", image: "![Chart](chart.png)", math: "Sum\n\n\\[x + y\\]",
-  })) {
+const prose = { prose: "All tests passed." }
+const endings = {
+  ...prose, h1: "# Heading", h2: "## Heading", h3: "### Heading",
+  code: "```ts\nrun()\n```", table: "| A | B |\n|---|---|\n| 1 | 2 |",
+  divider: "Done.\n\n---", image: "![Chart](chart.png)", math: "Sum\n\n\\[x + y\\]",
+}
+
+for (const [width, theme, samples] of [
+  [1120, "dark", endings], [420, "light", endings],
+  [767, "light", prose], [768, "dark", prose],
+]) {
+  for (const [ending, text] of Object.entries(samples)) {
     test(`${width} pt, ${theme}, ${ending} — both buttons align beside Copy`, () => {
       const { elements, get } = run({ width, theme, text })
       const copies = elements.filter(e => e.key === "copy" && e.path.includes("/reply-footer/"))
@@ -75,7 +82,8 @@ for (const [width, theme] of [[1120, "dark"], [420, "light"]]) {
       for (const [i, message] of [first, last].entries()) {
         const [x, y, w, h] = get("bookmark-" + message.id).rect
         const [cx, cy, , ch] = copies[i].rect
-        assert(x >= 0 && w >= 14 && x + w <= cx && cx - x - w <= 3, "Check the hit targets beside Copy")
+        assert.equal(w, width < 768 ? 14 : 20)
+        assert(x >= 0 && x + w <= cx && cx - x - w <= 3, "Check the hit targets beside Copy")
         assert(h === ch && Math.abs(y - cy) < 0.1, `Bookmark y=${y}, Copy y=${cy}`)
       }
     })
@@ -93,12 +101,29 @@ test("the prompt context menu has a single bookmark action", () => {
 })
 
 test("the shortcut opens the panel with both kinds, sorting and cleanup", () => {
-  const { get } = run({ offline: true, events: [...saveBoth, shortcut("k", 0.8), tap("bookmarks-options", 1.45)] })
+  const { get, elements } = run({ offline: true, events: [...saveBoth, shortcut("k", 0.8), tap("bookmarks-options", 1.45)] })
   assert.match(get("filter-all").label, /All\s+2/)
   assert.match(get("filter-prompt").label, /Prompts\s+1/)
   assert.match(get("filter-response").label, /Responses\s+1/)
   get("bookmark-menu-manual")
   get("bookmark-menu-all")
+  assert(!elements.some(e => e.key === "bookmark-menu-import"))
+})
+
+test("only the import command offers a reader, offline backup and cancel", () => {
+  const { elements } = run({ openImport: true, width: 420 })
+  for (const label of ["Read from this computer", "Use JSON backup", "Cancel"])
+    assert.equal(elements.filter(e => e.label === label).length, 1, label)
+})
+
+test("the optional reader asks before downloading, then Cancel returns to a working panel", () => {
+  const events = [tap("plugin-prompt-confirm", 0.94)]
+  const prompt = run({ openImport: true, events })
+  assert.equal(prompt.get("plugin-prompt-confirm").label, "Download and run")
+  const panel = run({ openImport: true, events: [
+    ...events, tap("plugin-prompt-cancel", 2), shortcut("j", 2.45), shortcut("k", 3.1),
+  ] })
+  assert.match(panel.get("filter-response").label, /Responses\s+1/)
 })
 
 test("a narrow response click saves only the requested message, removal offers Undo", () => {
@@ -232,7 +257,7 @@ test("the inline color picker offers eight colors and marks the saved choice", (
   get("bookmark-color-reset")
 })
 
-// Exercise the real 2.6.3 theme loader, including a same-scheme switch.
+// Exercise the desktop theme loader, including a same-scheme switch.
 // The settings key sequence below is specific to the macOS Desktop client.
 for (const theme of ["dark", "light"]) {
   test(`recolors existing rows after switching to a custom ${theme} theme`, { skip: !mac }, () => {

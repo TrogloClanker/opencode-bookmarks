@@ -95,12 +95,12 @@ OpenCode stores bookmarks locally for each session. Previews and custom titles c
 
 ## Install
 
-[Bookmarks v2.0.1](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.1) supports **OpenCode Desktop 2.6.3 and 2.6.4** on macOS, Windows and Linux.
+[Bookmarks v2.0.2](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.2) supports **OpenCode Desktop 2.6.x** starting with **2.6.3** on macOS, Windows and Linux. Tested with **2.6.5** on macOS.
 
 > [!TIP]
 > An AI assistant with local file access can install the plugin for you.
 
-1. **Download the plugin** as a [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.1/opencode-response-bookmarks-2.0.1.zip) or [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.1/opencode-response-bookmarks-2.0.1.tgz) and extract it somewhere permanent.
+1. **Download the plugin** as a [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.2/opencode-response-bookmarks-2.0.2.zip) or [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.2/opencode-response-bookmarks-2.0.2.tgz) and extract it somewhere permanent. You only need one package.
 
 2. **Update your config.** Find the folder containing `package.json` and `gui/plugin.toml`. Add its absolute path to `plugins` in `~/.config/opencode/opencode.json` or `opencode.jsonc`. Keep any existing entries.
 
@@ -128,8 +128,8 @@ If you’re already on **v2.x**, your bookmarks carry over automatically in the 
 1. Open the command palette (**Search everything**) with <kbd>Cmd</kbd> <kbd>K</kbd> on macOS or <kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux.
 2. Type `import v1` and select **Import v1 bookmarks**.
 3. Choose an import method.
-   - **Read from this computer → Download and run** (Desktop 2.6.4+): The optional reader loads bookmarks from your local v1 database.
-   - **Use JSON backup** (Desktop 2.6.3 or 2.6.4): Paste the contents of a v1 export to import it offline.
+   - **Read from this computer → Download and run** (Desktop 2.6.4+) downloads the reader for your platform and reads your local v1 bookmarks.
+   - **Use JSON backup** works offline on all supported versions. Paste the contents of a v1 export.
 4. Review the counts and select **Import**. The plugin skips duplicates and keeps your edits to existing bookmarks.
 
 ## Building from source

@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-response-bookmarks"
 name = "Bookmarks"
-version = "2.0.1"
+version = "2.0.2"
 contract = "1.21"
 description = "Bookmark prompts and responses in each session"
 capabilities = ["process", "network"]

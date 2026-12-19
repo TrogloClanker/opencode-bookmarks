@@ -3,8 +3,9 @@ import { bindings, registerActions } from "../src/actions"
 import { host, turn } from "./host"
 import { sample } from "./fixtures"
 
-function setup() {
+function setup(version?: string) {
   const h=host([])
+  if (version !== undefined) h.services.App.Version = version
   h.turns.mockReturnValue([{...turn("prompt"),role:"user"},turn("reply")])
   const ui = {
     row: (props: UiBoxProps, [child]: unknown[]) =>
@@ -91,21 +92,15 @@ describe("Native registration", () => {
       pin: { left: -16, top }, w: 14, h: 20, icon: { size: 14 }, focusable: true,
     })
   })
-  it.each([
-    ["2.6.1", -38],
-    ["2.6.3", -37],
-    ["2.6.4", -37],
-  ] as const)("uses the measured H1 spacing on %s only for the latest response", (version, top) => {
-    const h = setup()
-    h.services.App.Version = version
+  it.each(["2.6.0", "2.6.1", "2.6.5", "2.6.123", "2.6.10+20610"])("uses the same H1 spacing across 2.6.x on %s", version => {
+    const h = setup(version)
     const text = "Summary.\n\n# Final thoughts\n\n"
     h.turns.mockReturnValue([{ ...turn("old"), text }, { ...turn("reply"), text }])
     expect(h.footer("old").child.pin?.top).toBe(-24)
-    expect(h.footer().child.pin?.top).toBe(top)
+    expect(h.footer().child.pin?.top).toBe(-37)
   })
-  it.each(["2.6.1", "2.6.3", "2.6.4"])("keeps the bookmark beside Copy on %s when a session shrinks and expands", version => {
-    const h = setup()
-    h.services.App.Version = version
+  it.each(["2.6.2", "2.6.5", "2.6.123"])("keeps the bookmark beside Copy on %s when a session shrinks and expands", version => {
+    const h = setup(version)
     h.turns.mockReturnValue([turn("old"), { ...turn("prompt"), role: "user" }, turn("reply")])
     for (const narrow of [false, true, false]) {
       h.services.Layout.Narrow.mockReturnValue(narrow)
@@ -119,20 +114,16 @@ describe("Native registration", () => {
     }
   })
   it.each([
-    ["2.6.1", true, "rtl"],
-    ["2.6.1", false, "rtl"],
-    ["2.6.3", true, "rtl"],
-    ["2.6.3", false, "rtl"],
-    ["2.6.4", true, "rtl"],
-    ["2.6.4", false, "rtl"],
-    ["2.6.0", false, "ltr"],
-    ["2.6.2", true, "ltr"],
-    ["2.6.2", false, "ltr"],
-    ["2.6.5", false, "ltr"],
+    ["2.6.5", true, "rtl"],
+    ["2.6.123", false, "rtl"],
+    ["2.5.9", true, "ltr"],
     ["2.7.0", false, "ltr"],
+    ["2.60.1", true, "ltr"],
+    ["12.6.5", false, "ltr"],
+    ["2.6.", false, "ltr"],
+    ["unknown", true, "ltr"],
   ] as const)("keeps the normal footer on %s with narrow=%s and direction=%s", (version, narrow, direction) => {
-    const h = setup()
-    h.services.App.Version = version
+    const h = setup(version)
     h.services.Layout.Narrow.mockReturnValue(narrow)
     h.services.I18n.Direction.mockReturnValue(direction)
     expect(h.footer().child).toMatchObject({

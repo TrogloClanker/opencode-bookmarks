@@ -13,18 +13,10 @@ export function bindings(mac: boolean) {
   }
 }
 
-// Copy's position is internal to Desktop. Verify both window widths before
-// adding a release, even when the plugin contract is unchanged.
-const inlineFooterLayouts = new Map([
-  ["2.6.1", { h1Gap: 11 }],
-  ["2.6.3", { h1Gap: 12 }],
-  ["2.6.4", { h1Gap: 12 }],
-])
-
 // Desktop puts the plugin footer 4pt below the response (timeline/tail.rs).
 // Older responses end at Copy. The latest one keeps 45pt for status and offsets
 // Copy by the final Markdown block's spacing (parts.rs and rhythm.rs).
-function copyOffset(turn: TurnSummary, last: boolean, h1Gap: number) {
+function copyOffset(turn: TurnSummary, last: boolean) {
   const footerGap = 4
   if (!last) return 20 + footerGap
   const text = turn.text.trimEnd()
@@ -33,8 +25,7 @@ function copyOffset(turn: TurnSummary, last: boolean, h1Gap: number) {
   if (/^(?:`{3,}|~{3,})$/.test(line)) return lane - 24
   if (line.startsWith("|") || ["---", "***", "___"].includes(line) ||
       (line.startsWith("![") && line.endsWith(")"))) return lane - 8
-  // Only top-level headings changed spacing in 2.6.3. H2 still matches prose.
-  if (/^#(?:\s|$)/.test(line)) return lane - h1Gap
+  if (/^#(?:\s|$)/.test(line)) return lane - 12
   if (/^#{3,6}(?:\s|$)/.test(line)) return lane - 10
   return lane - 11
 }
@@ -42,6 +33,8 @@ function copyOffset(turn: TurnSummary, last: boolean, h1Gap: number) {
 export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Bookmarks, nav: Navigation) {
   const { Timeline, Layout, Toast, Sessions, Dialog, App, Server } = ctx.services
   const keys = bindings(App.Platform === "macos")
+  // Share the measured Copy layout across Desktop 2.6.x patch releases.
+  const supportsInlineFooter = /^2\.6\.\d+(?:[-+].+)?$/.test(App.Version)
   const tab = "bookmarks"
   const pending = new Set<string>()
   const changed = ctx.CreateSignal()
@@ -117,9 +110,9 @@ export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Book
       const timeline = turns(sessionId)
       const reply = timeline.find(t => t.messageId === messageId)
       if (reply?.role !== "assistant" || !reply.completed || !reply.text.trim()) return null
-      const layout = ctx.services.I18n.Direction() === "ltr" ? inlineFooterLayouts.get(App.Version) : undefined
-      const top = layout ? -copyOffset(reply, reply === timeline[timeline.length - 1], layout.h1Gap) : undefined
-      return ui.row(layout ? { h: 0, w: "full" } : { align: "center" }, [
+      const inline = supportsInlineFooter && ctx.services.I18n.Direction() === "ltr"
+      const top = inline ? -copyOffset(reply, reply === timeline[timeline.length - 1]) : undefined
+      return ui.row(inline ? { h: 0, w: "full" } : { align: "center" }, [
         responseButton(view, sessionId, messageId, top),
       ])
     },

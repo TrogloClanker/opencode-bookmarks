@@ -32,7 +32,7 @@ export function host(items: Bookmark[] = [sample], values = new Map<string, unkn
   let open: PopoverOpenSpec | undefined
   const services = {
     App: {
-      Platform: "macos", Version: "2.6.4", PluginDataDir: vi.fn(() => "/app/data/bookmarks"),
+      Platform: "macos", Version: "2.6.5", PluginDataDir: vi.fn(() => "/app/data/bookmarks"),
       ReadDataBytesAsync: vi.fn<(name: string) => Promise<Uint8Array | null>>().mockResolvedValue(null),
       WriteDataFileAsync: vi.fn<(name: string, data: Uint8Array) => Promise<WriteFileResult>>(),
     },

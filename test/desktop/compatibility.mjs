@@ -66,6 +66,7 @@ function run({ text, width = 1120, height = 910, theme = "dark", events = [], fi
 const prose = { prose: "All tests passed." }
 const endings = {
   ...prose, h1: "# Heading", h2: "## Heading", h3: "### Heading",
+  h4: "#### Heading", h5: "##### Heading", h6: "###### Heading",
   code: "```ts\nrun()\n```", table: "| A | B |\n|---|---|\n| 1 | 2 |",
   divider: "Done.\n\n---", image: "![Chart](chart.png)", math: "Sum\n\n\\[x + y\\]",
 }
@@ -108,6 +109,54 @@ test("the shortcut opens the panel with both kinds, sorting and cleanup", () => 
   get("bookmark-menu-manual")
   get("bookmark-menu-all")
   assert(!elements.some(e => e.key === "bookmark-menu-import"))
+})
+
+test("the panel shortcut hides and reopens the same bookmarks", () => {
+  const hide = [...saveBoth, shortcut("k", 0.9), shortcut("k", 1.6)]
+  const hidden = run({ offline: true, events: hide })
+  assert(!hidden.elements.some(e => e.key === "filter-all" && e.rect[0] < 1120))
+
+  const { get } = run({ offline: true, events: [...hide, shortcut("k", 2.4)] })
+  assert.match(get("filter-all").label, /All\s+2/)
+  for (const message of [prompt, last]) get(row(message) + "-jump")
+})
+
+for (const [action, key, target] of [
+  ["Previous", mac ? "Up" : "PageUp", "u-" + prompt.id],
+  ["Next", mac ? "Down" : "PageDown", "t-" + last.id + "-0"],
+]) {
+  test(`${action} reaches the second bookmark in its direction with the panel closed`, () => {
+    // Start at the end of a long reply. Two presses must reach different turns.
+    const text = Array.from({ length: 65 }, (_, i) => "Sample paragraph " + (i + 1)).join("\n\n")
+    const { get } = run({ offline: true, text, events: [...saveBoth, shortcut(key, 1.1), shortcut(key, 2.7)] })
+    // Desktop pulses the destination row. Check the actual target, independent of theme color.
+    const rows = ["u-" + prompt.id, "t-" + last.id + "-0"]
+    assert.deepEqual(rows.filter(id => !get(id).fill.endsWith("00")), [target])
+  })
+}
+
+test("Manual order accepts a drag from the last bookmark onto the first", () => {
+  const events = [
+    ...saveBoth, tap("bookmark-" + first.id, 0.8), shortcut("k", 1.2),
+    tap("bookmarks-options", 6.1), tap("bookmark-menu-manual", 6.5),
+  ]
+  const order = get => [first, prompt, last].map(row)
+    .sort((a, b) => get(a + "-grip").rect[1] - get(b + "-grip").rect[1])
+  const { get } = run({ offline: true, events })
+  const [top, middle, bottom] = order(get)
+  const center = ([x, y, w, h]) => ({ x: x + w / 2, y: y + h / 2 })
+  const from = center(get(bottom + "-grip").rect)
+  const to = center(get(top + "-jump").rect)
+  const moved = run({ offline: true, events: [
+    ...events,
+    { type: "move", t: 7, ...from },
+    { type: "down", button: "primary", t: 7.15, ...from },
+    { type: "move", t: 7.3, x: from.x + 8, y: from.y - 10 },
+    { type: "move", t: 7.45, x: from.x + 18, y: (from.y + to.y) / 2 },
+    { type: "move", t: 7.6, ...to },
+    { type: "up", button: "primary", t: 7.88, ...to },
+  ] })
+  assert.deepEqual(order(moved.get), [bottom, top, middle])
 })
 
 test("only the import command offers a reader, offline backup and cancel", () => {
@@ -262,10 +311,15 @@ test("the inline color picker offers eight colors and marks the saved choice", (
 for (const theme of ["dark", "light"]) {
   test(`recolors existing rows after switching to a custom ${theme} theme`, { skip: !mac }, () => {
     const palette = { primary: "#335599", success: "#117733", warning: "#996633", error: "#aa2222", info: "#0044bb" }
+    // Desktop can derive different backgrounds from the same neutral seed across patches.
+    const variant = (neutral, ink) => ({
+      palette: { ...palette, neutral, ink },
+      v2Overrides: { "v2-background-bg-base": neutral },
+    })
     const customTheme = {
       id: "bookmarks-test", name: "Bookmarks fixture",
-      dark: { palette: { ...palette, neutral: "#555555", ink: "#ffffff" } },
-      light: { palette: { ...palette, neutral: "#cccccc", ink: "#111111" } },
+      dark: variant("#555555", "#ffffff"),
+      light: variant("#cccccc", "#111111"),
     }
     const { get, elements } = run({ offline: true, theme, customTheme, events: [
       shortcut("j", 0.25), shortcut("k", 0.8), options(last), tap("bookmark-menu-colors", 2),

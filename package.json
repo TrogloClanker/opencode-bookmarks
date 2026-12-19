@@ -9,7 +9,7 @@
   "files": [
     "gui",
     "README.md",
-    "assets/bookmarks-banner.webp"
+    "assets/*.webp"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

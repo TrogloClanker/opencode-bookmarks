@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 
-test("npm pack removes retired output without replacing the watched GUI directory", t => {
+test("npm pack includes README assets and removes retired output without replacing the watched GUI directory", t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-pack-"))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   for (const file of ["package.json", "tsconfig.json", "README.md", "assets", "src", "test", "scripts", "native"]) {
@@ -36,8 +36,17 @@ test("npm pack removes retired output without replacing the watched GUI director
     assert(!fs.existsSync(path.join(dir, name)), name)
     assert(!files.includes(name), name)
   }
-  for (const name of ["gui/init.js", "gui/plugin.toml", "gui/icons/bookmark.svg", "assets/bookmarks-banner.webp"])
+  for (const name of ["README.md", "gui/init.js", "gui/plugin.toml", "gui/icons/bookmark.svg"])
     assert(files.includes(name), name)
+
+  // The README uses both Markdown images and HTML images with explicit widths.
+  const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8")
+  const links = readme.matchAll(/(?:\]\(|\bsrc=["'])(?:\.\/)?(assets\/[^"')\s]+)/g)
+  const expected = new Set(Array.from(links, match => match[1]))
+  assert(expected.size > 0, "Expected local images in README.md")
+  assert.deepEqual(new Set(files.filter(name => name.startsWith("assets/"))), expected,
+    "Package exactly the assets referenced in README.md")
+
   assert(files.includes("gui/reader.js"))
   assert(files.includes("gui/THIRD-PARTY-NOTICES.txt"))
   assert(!files.some(name => name.startsWith("gui/bin/") || name.includes("read-v1-") || name.endsWith(".exe")))

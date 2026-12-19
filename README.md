@@ -1,60 +1,137 @@
-# ![Bookmarks for OpenCode Desktop](./assets/bookmarks-banner.webp)
+<h1 align="center">Bookmarks for OpenCode Desktop</h1>
 
-Save prompts and responses, then jump back to them from the right panel. OpenCode stores bookmarks locally for each session.
+<p align="center">
+  Save prompts and responses as you go.<br>
+  Jump back to a message or read a past answer in the side panel with full Markdown formatting.
+</p>
 
-Bookmarks **2.0.1** supports **OpenCode Desktop 2.6.3 and 2.6.4**. The banner shows v1.
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#keyboard-shortcuts">Keyboard shortcuts</a> ·
+  <a href="#import-v1-bookmarks-optional">Import from v1</a>
+</p>
+
+<p align="center">
+  <img src="./assets/bookmarks-panel.webp" width="500" alt="The Bookmarks panel with color-coded messages and View full message highlighted in a bookmark’s menu">
+</p>
+
+<a name="desktop-smoke-test"></a>
+<a name="using-bookmarks"></a>
+
+## How it works
+
+Right-click a prompt or a completed response and choose **Bookmark prompt** or **Bookmark response**. On responses, you can also click the **bookmark** icon beside **Copy**.
+
+Open **+ → Bookmarks** in the right panel, or **More → Bookmarks** in a narrow window. Click a bookmark to jump to the original message, or click the **eye** icon to read it without losing your place.
+
+<details open>
+<summary><strong>View full message</strong></summary>
+
+Responses keep their headings, tables and code blocks. **Copy** gives you the original Markdown. Prompts appear as typed.
+
+<img src="./assets/bookmark_message.webp" width="447" alt="A bookmarked response showing a TypeScript function that removes duplicate tags and a table of inputs and outputs">
+
+</details>
+
+<details>
+<summary><strong>Pin, rename or copy</strong></summary>
+
+Open **⋯** on a bookmark to pin it to the top, give it a name or copy the original text.
+
+![A bookmark’s menu with View full message, Copy response, Pin, Rename, Bookmark color and Remove](./assets/bookmark_options.webp)
+
+</details>
+
+<details>
+<summary><strong>Bookmark colors</strong></summary>
+
+Choose **⋯ → Bookmark color** on a bookmark and pick one of eight colors to make the message stand out.
+
+![The eight bookmark colors with green selected](./assets/color_selection.webp)
+
+</details>
+
+<details>
+<summary><strong>Filter and sort</strong></summary>
+
+Filter by **Prompts** or **Responses**. To set your own order, choose **⋯ → Manual** beside the filters and drag the handles.
+
+![The panel menu with Newest saved selected and options for conversation order and manual sorting](./assets/bookmarks_menu_01.webp)
+
+</details>
+
+<details>
+<summary><strong>Compact view</strong></summary>
+
+Turn on **Compact view** in the panel menu to fit more bookmarks on screen.
+
+![Five single-line bookmarks with an eye icon beside each menu](./assets/compact_mode.webp)
+
+</details>
+
+<details>
+<summary><strong>Select multiple bookmarks</strong></summary>
+
+Choose **⋯ → Select bookmarks** beside the filters. Check the entries you want, then choose **Color** or **Remove**.
+
+![Two bookmarks selected, with Color, Remove and Done buttons](./assets/bookmark_multi_selection.webp)
+
+</details>
+
+OpenCode stores bookmarks locally for each session. Previews and custom titles can contain text from your conversations. Deleting a message or session also removes its bookmarks.
+
+## Keyboard shortcuts
+
+| Action | macOS | Windows / Linux |
+|---|---|---|
+| Toggle the panel | <kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>K</kbd> |
+| Bookmark latest response | <kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>J</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>J</kbd> |
+| Bookmark latest prompt | <kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>H</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>H</kbd> |
+| Previous bookmark | <kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>↑</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Up</kbd> |
+| Next bookmark | <kbd>Ctrl</kbd> <kbd>Cmd</kbd> <kbd>↓</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page Down</kbd> |
+
+**Previous** and **Next** follow conversation order, even when the panel is filtered or closed. To change a shortcut, search for `bookmark` in **Settings → Shortcuts → Session**.
 
 ## Install
+
+[Bookmarks v2.0.1](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.1) supports **OpenCode Desktop 2.6.3 and 2.6.4** on macOS, Windows and Linux.
 
 > [!TIP]
 > An AI assistant with local file access can install the plugin for you.
 
-1. Extract the `opencode-response-bookmarks` ZIP or TGZ from [GitHub Releases](https://github.com/TrogloClanker/opencode-bookmarks/releases) to a permanent folder.
-2. Find the folder containing `package.json` and `gui/plugin.toml`. Add its absolute path to `plugins` in `~/.config/opencode/opencode.json` or `opencode.jsonc`. Keep existing entries.
+1. **Download the plugin** as a [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.1/opencode-response-bookmarks-2.0.1.zip) or [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.1/opencode-response-bookmarks-2.0.1.tgz) and extract it somewhere permanent.
+
+2. **Update your config.** Find the folder containing `package.json` and `gui/plugin.toml`. Add its absolute path to `plugins` in `~/.config/opencode/opencode.json` or `opencode.jsonc`. Keep any existing entries.
 
    ```json
    {
-     "plugins": ["/absolute/path/to/opencode-response-bookmarks"]
+     "$schema": "https://opencode.ai/config.json",
+     "plugins": [
+       "/absolute/path/to/opencode-response-bookmarks"
+     ]
    }
    ```
 
-3. Enable **Bookmarks** in OpenCode. Only the optional v1 reader uses network and process permissions.
+3. **Enable Bookmarks** in OpenCode. Only the [optional v1 reader](#import-v1-bookmarks-optional) uses the network and process permissions OpenCode requests.
 
-<a name="desktop-smoke-test"></a>
+In a session, choose **Bookmarks** in the right panel. If a tab is already open, click **+** first. In a narrow window, choose **More → Bookmarks**.
 
-## Using bookmarks
-
-- Right-click a prompt or completed response to bookmark it, or click the bookmark icon beside **Copy** on responses.
-- Open **+ → Bookmarks** in the right panel or **More → Bookmarks** in narrow windows.
-- Select a bookmark to jump to the message, or click the eye to read it in the panel.
-- Use **⋯** on a bookmark to rename, pin, color, copy or remove it.
-- Use **⋯** beside the filters to sort or select multiple bookmarks.
-
-Deleting a message or session also removes its bookmarks.
+| With no tabs open | From the **+** menu |
+|:---:|:---:|
+| ![Empty right panel with Bookmarks at the bottom of the list](./assets/add_tab_01.webp) | ![The plus menu open next to a Context tab, with Bookmarks highlighted](./assets/add_tab_02.webp) |
 
 ## Import v1 bookmarks (optional)
 
-**v2.x updates** keep your bookmarks in the same OpenCode profile. No import or reader download is needed.
+If you’re already on **v2.x**, your bookmarks carry over automatically in the same OpenCode profile. You can skip the import.
 
-1. Open the command palette (**Search everything**) with `Cmd+K` on macOS or `Ctrl+K` on Windows and Linux.
+1. Open the command palette (**Search everything**) with <kbd>Cmd</kbd> <kbd>K</kbd> on macOS or <kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux.
 2. Type `import v1` and select **Import v1 bookmarks**.
 3. Choose an import method.
-   - **Read from this computer → Download and run** reads the old database locally (Desktop 2.6.4+).
-   - **Use JSON backup** lets you paste a v1 export offline (also works on 2.6.3).
-4. Review the counts and select **Import**. Existing bookmarks keep their edits.
-
-## Keyboard shortcuts
-
-| Action | macOS | Windows and Linux |
-|---|---|---|
-| Toggle Bookmarks panel | `Ctrl+Cmd+K` | `Ctrl+Shift+K` |
-| Bookmark latest response | `Ctrl+Cmd+J` | `Ctrl+Shift+J` |
-| Bookmark latest prompt | `Ctrl+Cmd+H` | `Ctrl+Shift+H` |
-| Previous bookmark | `Ctrl+Cmd+↑` | `Ctrl+Shift+Page Up` |
-| Next bookmark | `Ctrl+Cmd+↓` | `Ctrl+Shift+Page Down` |
-
-To customize shortcuts, search for `bookmark` in **Settings → Shortcuts → Session**.
+   - **Read from this computer → Download and run** (Desktop 2.6.4+): The optional reader loads bookmarks from your local v1 database.
+   - **Use JSON backup** (Desktop 2.6.3 or 2.6.4): Paste the contents of a v1 export to import it offline.
+4. Review the counts and select **Import**. The plugin skips duplicates and keeps your edits to existing bookmarks.
 
 ## Building from source
 
-With Node.js 22.13+ and npm, run `npm ci` then `npm run build`. Install the project folder as above.
+With Node.js 22.13+ and npm, run `npm ci` and then `npm run build`. Follow the [installation steps](#install) starting at step 2, using the project folder as the plugin path.

@@ -17,6 +17,7 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "test:desktop": "node --test test/desktop/compatibility.mjs",
+    "test:remote": "node --test test/desktop/remote.mjs",
     "test:native": "node --test scripts/test-native.mjs",
     "test:package": "node --test scripts/test-package.mjs",
     "prepack": "npm run check && npm run build 1>&2"

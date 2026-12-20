@@ -95,7 +95,7 @@ OpenCode stores bookmarks locally for each session. Previews and custom titles c
 
 ## Install
 
-[Bookmarks v2.0.2](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.2) supports **OpenCode Desktop 2.6.x** starting with **2.6.3** on macOS, Windows and Linux. Tested with **2.6.5** on macOS.
+[Bookmarks v2.0.2](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.2) supports **OpenCode Desktop 2.6.x** on macOS, Windows and Linux, starting with **2.6.3** for local sessions and **2.6.6** for [remote servers](#remote-servers). Tested with **2.6.6** on macOS.
 
 > [!TIP]
 > An AI assistant with local file access can install the plugin for you.
@@ -121,6 +121,15 @@ In a session, choose **Bookmarks** in the right panel. If a tab is already open,
 |:---:|:---:|
 | ![Empty right panel with Bookmarks at the bottom of the list](./assets/add_tab_01.webp) | ![The plus menu open next to a Context tab, with Bookmarks highlighted](./assets/add_tab_02.webp) |
 
+### Remote servers
+
+Use [OpenCode 2.6.6](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) or later for both Desktop and `opencode serve`.
+
+1. Follow steps 1 and 2 **on each server**. Add the plugin's absolute path on that machine to the config for the account running `opencode serve`.
+2. Restart `opencode serve` and reconnect from Desktop. Enable **Bookmarks** when prompted for that server.
+
+Bookmarks stay in your Desktop profile, separate for each server URL. They don't sync between devices.
+
 ## Import v1 bookmarks (optional)
 
 If you’re already on **v2.x**, your bookmarks carry over automatically in the same OpenCode profile. You can skip the import.
@@ -135,3 +144,5 @@ If you’re already on **v2.x**, your bookmarks carry over automatically in the 
 ## Building from source
 
 With Node.js 22.13+ and npm, run `npm ci` and then `npm run build`. Follow the [installation steps](#install) starting at step 2, using the project folder as the plugin path.
+
+Run `npm run test:remote` to check persistence and isolation with two temporary local servers. Set `OPENCODE_DESKTOP` and `OPENCODE_CLI` to the absolute executable paths if OpenCode isn't installed in the default macOS location.

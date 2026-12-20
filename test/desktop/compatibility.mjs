@@ -1,16 +1,11 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { after, test } from "node:test"
 import { compileGui } from "../../scripts/compile.mjs"
 import { conversation, sid } from "./fixture.mjs"
-
-const mac = process.platform === "darwin"
-const desktop = process.env.OPENCODE_DESKTOP || (mac && "/Applications/OpenCode.app/Contents/MacOS/OpenCode")
-assert(desktop && path.isAbsolute(desktop) && fs.existsSync(desktop),
-  "Set OPENCODE_DESKTOP to the absolute path of the OpenCode Desktop executable.")
+import { mac, row, runDesktop, shortcut, tap } from "./harness.mjs"
 
 // Compile into a disposable directory. Never rebuild a plugin watched by a live window.
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-test-"))
@@ -18,16 +13,12 @@ after(() => fs.rmSync(root, { recursive: true, force: true }))
 const gui = path.join(root, "gui")
 compileGui(gui)
 
-const tap = (key, t) => ({ type: "tap", key, t })
-const shortcut = (name, t) => ({ type: "key", name, ctrl: true, ...(mac ? { cmd: true } : { shift: true }), t })
 const openDrawer = [tap("narrow-view-more", 0.8), tap("narrow-more-opencode-response-bookmarks:bookmarks", 1.22)]
 const saveBoth = [shortcut("j", 0.25), shortcut("h", 0.55)]
 const [, first, prompt, last] = conversation().messages[sid]
-const row = m => "bookmark-row-" + m.id + (m.type === "assistant" ? ":text:0" : "")
 const options = m => tap(row(m) + "-options", 1.67)
 
-function run({ text, width = 1120, height = 910, theme = "dark", events = [], files = false, openImport = false, offline = openImport,
-  customTheme } = {}) {
+function run({ text, files = false, openImport = false, offline = openImport, customTheme, ...options } = {}) {
   const dir = fs.mkdtempSync(path.join(root, "case-"))
   const config = path.join(dir, "config")
   if (customTheme) {
@@ -43,24 +34,11 @@ function run({ text, width = 1120, height = 910, theme = "dark", events = [], fi
     fs.writeFileSync(path.join(plugin, "data.js"), "module.exports = " + JSON.stringify(data))
   }
   fs.writeFileSync(path.join(dir, "fixture.json"), JSON.stringify(fixture))
-  fs.writeFileSync(path.join(dir, "keys.json"), JSON.stringify({ events }))
-  const frames = Math.ceil(60 * (events.at(-1)?.t ?? 0)) + 48
-  execFileSync(desktop, [
-    "--plugin-dir", plugin, "--fixture", "fixture.json", "--session", sid,
-    "--theme", theme, "--size", width + "x" + height, "--scale", "1",
-    "--frames", String(frames), "--script", "keys.json", "--tree", "ui.json", "--snap", "ui.png",
-  ], {
-    cwd: dir, timeout: 30000, stdio: "pipe",
+  return runDesktop({
+    ...options, dir, args: ["--plugin-dir", plugin, "--fixture", "fixture.json"],
     // Keep CPU detection independent of the user's shell initialization.
     env: { ...process.env, HOME: dir, RUNE_DIRS_ROOT: path.join(dir, "profile"), OPENCODE_CONFIG_DIR: config },
   })
-  const { elements } = JSON.parse(fs.readFileSync(path.join(dir, "ui.json"), "utf8"))
-  const get = key => {
-    const node = elements.find(e => e.key === key)
-    assert(node, "Missing control " + key)
-    return node
-  }
-  return { elements, get }
 }
 
 const prose = { prose: "All tests passed." }

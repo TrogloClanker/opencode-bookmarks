@@ -18,7 +18,7 @@ function pack(importer) {
   const stage = path.join(work, importer ? "importer" : "standard")
   const dir = path.join(stage, name)
   compileGui(path.join(dir, "gui"), { importer })
-  for (const file of ["package.json", "README.md"]) fs.copyFileSync(path.join(root, file), path.join(dir, file))
+  for (const file of ["package.json", "README.md", "LICENSE"]) fs.copyFileSync(path.join(root, file), path.join(dir, file))
   fs.mkdirSync(path.join(dir, "assets"))
   for (const file of fs.readdirSync(path.join(root, "assets"))) {
     if (file.endsWith(".webp")) fs.copyFileSync(path.join(root, "assets", file), path.join(dir, "assets", file))

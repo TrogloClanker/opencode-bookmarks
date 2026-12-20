@@ -45,7 +45,7 @@ test("the test reader setup follows the pinned release and never installs a mism
 function checkout(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-pack-"))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  for (const file of ["package.json", "tsconfig.json", "README.md", "assets", "src", "test", "scripts", "native"]) {
+  for (const file of ["package.json", "tsconfig.json", "README.md", "LICENSE", "assets", "src", "test", "scripts", "native"]) {
     fs.cpSync(path.join(root, file), path.join(dir, file), { recursive: true })
   }
   fs.symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"), "junction")
@@ -98,7 +98,7 @@ test("npm pack defaults to Standard and removes a previously built importer from
     assert(!fs.existsSync(path.join(dir, name)), name)
     assert(!files.includes(name), name)
   }
-  for (const name of ["README.md", "gui/init.js", "gui/storage.js", "gui/plugin.toml", "gui/icons/bookmark.svg"])
+  for (const name of ["README.md", "LICENSE", "gui/init.js", "gui/storage.js", "gui/plugin.toml", "gui/icons/bookmark.svg"])
     assert(files.includes(name), name)
 
   // The README uses both Markdown images and HTML images with explicit widths.
@@ -121,7 +121,9 @@ test("release packaging creates both builds without changing the active plugin",
   checkBuild(dir, false)
   execFileSync(process.execPath, ["scripts/packages.mjs"], { cwd: dir })
   checkBuild(dir, false)
-  const { name, version } = JSON.parse(fs.readFileSync(path.join(dir, "package.json")))
+  const { name, version, license } = JSON.parse(fs.readFileSync(path.join(dir, "package.json")))
+  assert.equal(license, "MIT")
+  const notice = fs.readFileSync(path.join(dir, "LICENSE"))
   const release = path.join(dir, "release", "v" + version)
   const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8")
   for (const importer of [false, true]) {
@@ -134,6 +136,7 @@ test("release packaging creates both builds without changing the active plugin",
     const unpacked = path.join(dir, base)
     fs.mkdirSync(unpacked)
     execFileSync("tar", ["-xzf", path.join(release, base + ".tgz"), "-C", unpacked])
+    assert.deepEqual(fs.readFileSync(path.join(unpacked, "package", "LICENSE")), notice)
     checkBuild(path.join(unpacked, "package"), importer)
   }
 })

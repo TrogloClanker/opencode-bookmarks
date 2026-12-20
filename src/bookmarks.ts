@@ -25,9 +25,35 @@ type Removal = {
   dismiss: () => void
 }
 
+type SessionIndex = {
+  items: Bookmark[]
+  messages: Map<string, Bookmark>
+  anchors: Map<string, Bookmark>
+}
+
+function indexBookmarks(source: readonly Bookmark[]) {
+  const keys = new Map<string, Bookmark>()
+  const sessions = new Map<string, SessionIndex>()
+  for (const item of source) {
+    const key = JSON.stringify([item.server, item.sessionID])
+    let group = sessions.get(key)
+    if (!group) {
+      group = { items: [], messages: new Map(), anchors: new Map() }
+      sessions.set(key, group)
+    }
+    group.items.push(item)
+    // Keep the first (newest) saved part when a message has multiple text parts.
+    if (!group.messages.has(item.messageID)) group.messages.set(item.messageID, item)
+    if (item.anchorID && !group.anchors.has(item.anchorID)) group.anchors.set(item.anchorID, item)
+    keys.set(keyOf(item), item)
+  }
+  return { source, keys, sessions }
+}
+
 export class Bookmarks {
   private readonly removed = new Set<Removal>()
   private readonly saveUndos = new Map<string, () => void>()
+  private cached?: ReturnType<typeof indexBookmarks>
 
   constructor(private readonly store: Storage, private readonly toasts: Toasts) {}
 
@@ -35,12 +61,29 @@ export class Bookmarks {
     return this.store.value.items
   }
 
-  forSession(session: Conversation) {
-    return this.items.filter(item => inSession(item, session))
+  // The store returns an immutable snapshot until its version changes, including
+  // writes made by another window. Always read it to track the host dependency.
+  private index() {
+    const items = this.items
+    if (this.cached?.source !== items) this.cached = indexBookmarks(items)
+    return this.cached
+  }
+
+  private group(session: Conversation) {
+    return this.index().sessions.get(JSON.stringify([session.serverId, session.id]))
+  }
+
+  forSession(session: Conversation): readonly Bookmark[] {
+    return this.group(session)?.items ?? []
+  }
+
+  forMessage(session: Conversation, id: string) {
+    const group = this.group(session)
+    return group?.messages.get(id) ?? group?.anchors.get(id)
   }
 
   find(key: string) {
-    return this.items.find(item => keyOf(item) === key)
+    return this.index().keys.get(key)
   }
 
   isCurrent(item: Bookmark) {
@@ -107,7 +150,7 @@ export class Bookmarks {
     })
   }
 
-  import(items: readonly Bookmark[]) {
+  restore(items: readonly Bookmark[]) {
     const additions = this.newBookmarks(items)
     for (const item of additions) {
       const key = keyOf(item)
@@ -226,7 +269,7 @@ export class Bookmarks {
     const dismiss = this.offerUndo(
       items.length === 1 ? "Bookmark removed" : `${items.length} bookmarks removed`,
       items.length === 1 ? items[0].title || items[0].preview : items[0].sessionTitle,
-      () => this.insert(this.newBookmarks(batch.items)),
+      () => this.restore(batch.items),
       () => this.removed.delete(batch),
     )
     const batch = { items, dismiss }

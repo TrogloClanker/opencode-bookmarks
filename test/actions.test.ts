@@ -70,6 +70,10 @@ describe("Native registration", () => {
     ["Prose.\n", -38],
     ["```js\nx()\n```\n", -25],
     ["~~~\nx()\n~~~", -25],
+    ["> ```\n> x\n> ```", -41],
+    ["Result\n\n```ts\nfoo()", -41],
+    ["~~~ts\n# inside code", -41],
+    ["```ts\nfoo()\n```\n\nDone.", -38],
     ["| A | B |\n|---|---|\n| 1 | 2 |", -41],
     ["Text\n\n---", -41],
     ["![chart](chart.png)", -41],
@@ -197,6 +201,87 @@ describe("Native registration", () => {
     h.route.Fire()
     await task
     expect(h.bookmarks.items).toEqual([])
+  })
+  it("indexes turns once per timeline revision, including repeated footer renders", () => {
+    const h = setup()
+    let inspected = 0
+    const earlier = Array.from({ length: 300 }, (_, i) => ({
+      ...turn(String(i)), get messageId() { inspected++; return String(i) },
+    }))
+    h.turns.mockReturnValue([...earlier, turn("reply")])
+    for (let i = 0; i < 10; i++) h.footer()
+    expect(inspected).toBe(300)
+    h.turns.mockReturnValue([turn("new")])
+    h.services.Timeline.Changed.Fire()
+    expect(h.footer()).toBeNull()
+    expect(h.footer("new").child.label).toBe("Bookmark response")
+    expect(h.turns).toHaveBeenCalledTimes(2)
+  })
+
+  const answer = (id: string, text = "Done") => ({
+    id, type: "assistant", time: { created: 3 }, content: [{ type: "text", text }],
+  })
+  const reply = { ok: true, json: { data: answer("reply") } }
+  const event = { serverId: sample.server, data: { sessionID: sample.sessionID } }
+
+  it("doesn't remove the hidden response with an identical preview after a staged revert", async () => {
+    const h = setup()
+    const hidden = { ...sample, preview: "Done", messageCreatedAt: 50 }
+    h.bookmarks.add(hidden)
+    h.serverEvent.Fire({ ...event, type: "session.revert.staged" })
+    h.turns.mockReturnValue([{ ...turn("reply"), text: "Checking…\n\nDone", steps: 2 }])
+    h.read.mockResolvedValue({ ok: true, json: { data: [answer("final"), answer("reply", "Checking…")] } })
+    expect(h.footer().child.label).not.toBe("Remove response bookmark")
+    await h.commands["latest-response"].run()
+    expect(h.bookmarks.items).toEqual([expect.objectContaining({ messageID: "final", anchorID: "reply" }), hidden])
+    await h.commands["latest-response"].run()
+    expect(h.bookmarks.items).toEqual([hidden])
+    expect(h.read).toHaveBeenCalledOnce()
+  })
+
+  it("only removes an unanchored legacy bookmark after confirming the final part", async () => {
+    const h = setup()
+    const legacy = { ...sample, preview: "Done" }
+    h.bookmarks.add(legacy)
+    h.turns.mockReturnValue([{ ...turn("reply"), text: "Checking…\n\nDone", steps: 2 }])
+    await h.commands["latest-response"].run()
+    expect(h.bookmarks.items).toEqual([legacy])
+    h.read.mockResolvedValue({ ok: true, json: { data: [answer(sample.messageID), answer("reply")] } })
+    await h.commands["latest-response"].run()
+    expect(h.bookmarks.items).toEqual([])
+  })
+
+  it.each(["session.deleted", "session.revert.committed"])("cancels a pending save on %s", async type => {
+    const h = setup()
+    h.read.mockResolvedValue(reply)
+    const task = h.commands["latest-response"].run()
+    h.serverEvent.Fire({ ...event, type })
+    await task
+    expect(h.bookmarks.items).toEqual([])
+    expect(h.services.Toast.Error).not.toHaveBeenCalled()
+  })
+
+  it("lets a returning session retry immediately, ignoring the previous request's cleanup", async () => {
+    const h = setup()
+    let finish!: () => void
+    h.read.mockResolvedValueOnce(reply).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve(reply)
+    }))
+    const save = () => h.commands["latest-response"].run()
+    const original = save()
+    h.routed.id = "other"
+    h.route.Fire()
+    h.routed.id = sample.sessionID
+    h.route.Fire()
+    const retry = save()
+    await original
+    expect(h.bookmarks.items).toEqual([])
+    h.serverEvent.Fire({ ...event, type: "session.deleted", serverId: "another" })
+    await save()
+    expect(h.read).toHaveBeenCalledTimes(2)
+    finish()
+    await retry
+    expect(h.bookmarks.items[0].messageID).toBe("reply")
   })
   it("does not offer actions for undelivered prompts or unfinished footers", () => {
     const h=setup()

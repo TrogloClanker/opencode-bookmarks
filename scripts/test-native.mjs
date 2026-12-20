@@ -12,6 +12,9 @@ const osName = { darwin: "macos", win32: "windows", linux: "linux" }[process.pla
 const ext = osName === "windows" ? ".exe" : ""
 const { tag, readers } = JSON.parse(fs.readFileSync(new URL("../native/readers.json", import.meta.url)))
 const dir = fileURLToPath(new URL("../release/" + tag + "/bin/", import.meta.url))
+if (readers.some(asset => !fs.existsSync(path.join(dir, asset.name)))) {
+  throw new Error("Missing " + tag + " test binaries. Run npm run fetch:readers before npm run test:native.")
+}
 const bin = path.join(dir, "read-v1-" + osName + "-" + process.arch + ext)
 const value = JSON.stringify({ items: [{ title: "Résumé 🔖" }] })
 

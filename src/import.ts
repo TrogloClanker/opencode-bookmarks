@@ -1,12 +1,33 @@
 import type { Bookmarks } from "./bookmarks"
-import { legacyBookmarks, readBackup } from "./model"
+import { validBookmark, type Library } from "./model"
+
+// Reject the entire import if any entry is invalid. The active v2 store has
+// a separate recovery path for unreadable records.
+export function decodeLibrary(input: unknown): Library {
+  const items = (input as Library | null)?.items
+  if (!Array.isArray(items) || !items.every(validBookmark)) throw new Error("Invalid bookmark data")
+  return { items }
+}
+
+export function readBackup(text: string) {
+  const value = JSON.parse(text)
+  if (value?.format !== "opencode-response-bookmarks" || value.version !== 1)
+    throw new Error("Unrecognized backup format")
+  return legacyBookmarks(value)
+}
+
+function legacyBookmarks(value: unknown) {
+  return decodeLibrary(value).items.map(x => ({
+    ...x, server: x.server === "sidecar" ? "local" : x.server,
+  }))
+}
 
 function quantity(n: number, noun: string) {
   return n + " " + noun + (n === 1 ? "" : "s")
 }
 
 export function registerImport(ctx: WindowContext, library: Bookmarks) {
-  const { App, Dialog, Toast } = ctx.services
+  const { App, Dialog, Toast, Server } = ctx.services
   let busy = false
   let disposed = false
   let recovery: ToastHandle | undefined
@@ -67,16 +88,25 @@ export function registerImport(ctx: WindowContext, library: Bookmarks) {
     })
   }
 
+  // Direct remote connections also report the session's serverId as "local".
+  // A v1 sidecar backup belongs to the local Desktop store.
+  function canImport() {
+    if (disposed) return false
+    if (Server.IsLocal()) return true
+    Toast.Info("Switch to your local OpenCode server to import v1 bookmarks.")
+    return false
+  }
+
   async function review(backupOnly = false) {
-    if (busy || disposed) return
+    if (busy || !canImport()) return
     busy = true
     try {
       recovery?.Dismiss()
       recovery = undefined
       const source = backupOnly ? "backup" : await chooseSource()
-      if (disposed || (source !== "local" && source !== "backup")) return
+      if ((source !== "local" && source !== "backup") || !canImport()) return
       const entries = await (source === "local" ? fromComputer() : fromBackup())
-      if (!entries || disposed) return
+      if (!entries || !canImport()) return
       if (!entries.length) {
         Toast.Info("No bookmarks found in this backup.")
         return
@@ -95,9 +125,9 @@ export function registerImport(ctx: WindowContext, library: Bookmarks) {
           "Bookmarks go back to their original sessions. Existing edits are kept.",
         confirmLabel: "Import",
       })
-      if (!ok || disposed) return
+      if (!ok || !canImport()) return
       // Import only the reviewed additions. Recheck for concurrent saves.
-      const count = library.import(additions)
+      const count = library.restore(additions)
       Toast.Success("Imported " + quantity(count, "bookmark"), quantity(entries.length - count, "duplicate") + " skipped")
       // Preserve the migration marker for users returning to the earlier plugin.
       if (source === "local" && !library.newBookmarks(entries).length)

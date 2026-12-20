@@ -105,3 +105,21 @@ it("preserves an unconfirmed bookmark and still checks a queued reconnect", asyn
   expect(h.read).toHaveBeenCalledTimes(2)
   expect(h.bookmarks.items).toEqual([sample])
 })
+
+it("keeps an ambiguous 404 but still cleans up a later confirmed deletion", async () => {
+  const h = host([promptBookmark, sample])
+  h.read.mockResolvedValueOnce({ ok: false, status: 404, json: {} }).mockResolvedValue(gone)
+  synchronize(h.ctx, h.bookmarks)
+  await settle()
+  expect(h.read).toHaveBeenCalledTimes(2)
+  expect(h.bookmarks.items).toEqual([promptBookmark])
+})
+
+it.each([0, 429, 503])("backs off on server-wide failure %s", async status => {
+  const h = host([promptBookmark, sample])
+  h.read.mockResolvedValue({ ok: false, status })
+  synchronize(h.ctx, h.bookmarks)
+  await settle()
+  expect(h.read).toHaveBeenCalledOnce()
+  expect(h.bookmarks.items).toHaveLength(2)
+})

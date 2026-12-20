@@ -31,7 +31,7 @@ export function synchronize(ctx: WindowContext, library: Bookmarks) {
           if (pending.get(key) !== pass) return
           if (result.status === "session") return library.forget(owner, sid)
           if (result.status === "message") library.forget(owner, sid, id)
-          if (result.status === "unknown" || pass.repeat) break
+          if (pass.repeat || (result.status === "unknown" && result.unavailable)) break
         }
       } while (pass.repeat)
     } finally {

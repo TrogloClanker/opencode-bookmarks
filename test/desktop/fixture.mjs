@@ -36,3 +36,16 @@ export function conversation(text = "All tests passed.", attachments = false) {
     diffs: { git: [], branch: [], turn: [] },
   }
 }
+
+// The staged suffix remains on the server until the user commits the revert.
+export function stagedRevert() {
+  const fixture = conversation()
+  const messages = fixture.messages[sid]
+  messages[1].finish = "tool-calls"
+  const visible = message(3, "assistant", "Done")
+  const boundary = message(4, "user", "Check once more.")
+  const hidden = message(5, "assistant", "Done")
+  messages.splice(2, 2, visible, boundary, hidden)
+  fixture.sessions[0].revert = { messageID: boundary.id }
+  return { fixture, visible, hidden }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { decodeLibrary, readBackup } from "../src/model"
+import { decodeLibrary, readBackup } from "../src/import"
 import { keyOf } from "../src/bookmarks"
 import { conversationOrder, defaultView, panelOrder, readView } from "../src/order"
 import { library, promptBookmark as prompt, sample as reply, session } from "./fixtures"
@@ -103,7 +103,7 @@ describe("Ordering session bookmarks", () => {
     const { bookmarks, events } = library([saved])
     const first = keyOf(saved)
     const second = keyOf(incoming[0])
-    expect(bookmarks.import(incoming)).toBe(1)
+    expect(bookmarks.restore(incoming)).toBe(1)
     bookmarks.move(current, "all", second, first, "before")
     expect(panelOrder(bookmarks.items, "manual", current)).toEqual([
       incoming[0], { ...saved, manualPosition: 1 },
@@ -111,7 +111,7 @@ describe("Ordering session bookmarks", () => {
     bookmarks.move(current, "all", second, first, "after")
     expect(bookmarks.find(first)).toEqual(saved)
     bookmarks.remove(second)
-    expect(bookmarks.import(incoming)).toBe(1)
+    expect(bookmarks.restore(incoming)).toBe(1)
     events[0].actions[0].run()
     const restored = library([...decodeLibrary(JSON.parse(JSON.stringify({ items: bookmarks.items }))).items])
     restored.bookmarks.startManual(current, "newest")

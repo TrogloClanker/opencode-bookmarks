@@ -59,23 +59,24 @@ export function latest(turns: TurnSummary[], kind: BookmarkKind) {
   }
 }
 
-// A migrated bookmark can name the final assistant message rather than the turn's first step.
-// A timestamp alone is ambiguous. Only use the inferred link for matching visible controls.
-export function matchTurn(items: readonly Bookmark[], turns: TurnSummary[], id: string) {
-  const exact = items.find(b => b.messageID === id || b.anchorID === id)
-  if (exact) return exact
-  const index = turns.findIndex(t => t.messageId === id)
-  const turn = turns[index]
-  if (!turn || turn.role !== "assistant" || turn.steps < 2 || !turn.timestamp) return
-  const until = turns[index + 1]?.timestamp || Infinity
-  const candidates = items.filter(b => b.kind === "response" && !b.anchorID &&
-    b.messageCreatedAt >= turn.timestamp && b.messageCreatedAt < until)
-  if (!candidates.length) return
-  const text = turn.text.trim().replace(/\s+/gu, " ")
-  return candidates.find(b => b.preview && text.includes(b.preview.replace(/…$/, "")))
+// Migrated saves can lack a turn anchor. A preview is only a display hint.
+// In particular, a staged revert can hide the actual owner of identical text.
+export function previewHint(items: readonly Bookmark[], turn: TurnSummary, next?: TurnSummary) {
+  if (turn.role !== "assistant" || turn.steps < 2 || !turn.timestamp) return false
+  const until = next?.timestamp ?? Infinity
+  let text: string | undefined
+  return items.some(b => {
+    if (b.kind !== "response" || b.anchorID || b.messageCreatedAt < turn.timestamp || b.messageCreatedAt >= until)
+      return false
+    const fragment = b.preview.replace(/…$/, "")
+    if (!fragment) return false
+    text ??= turn.text.trim().replace(/\s+/gu, " ")
+    return text.startsWith(fragment) || text.includes(" " + fragment)
+  })
 }
 
-type Read = { status: "ok"; source: Source } | { status: "session" | "message" | "unknown" }
+type Read = { status: "ok"; source: Source } | { status: "session" | "message" } |
+  { status: "unknown"; unavailable: boolean }
 export async function readMessage(server: ServerService, owner: string, sid: string, id: string): Promise<Read> {
   const path = "/api/session/" + server.EncodeUri(sid) + "/message/" + server.EncodeUri(id)
   try {
@@ -86,8 +87,10 @@ export async function readMessage(server: ServerService, owner: string, sid: str
       if (body._tag === "SessionNotFoundError") return { status: "session" }
       if (body._tag === "MessageNotFoundError" && body.messageID === id) return { status: "message" }
     }
-  } catch { /* A disconnected server cannot confirm deletion. */ }
-  return { status: "unknown" }
+    // An ambiguous message error (e.g. an untyped 404) needn't stop the
+    // entire session scan. Back off when the server itself is unavailable.
+    return { status: "unknown", unavailable: [0, 401, 429, 502, 503, 504].includes(res.status) }
+  } catch { return { status: "unknown", unavailable: true } }
 }
 
 // Scan backward through bounded pages only for multi-step replies. Reset at each newer

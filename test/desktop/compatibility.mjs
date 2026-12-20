@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { after, test } from "node:test"
 import { compileGui } from "../../scripts/compile.mjs"
-import { conversation, sid } from "./fixture.mjs"
+import { conversation, sid, stagedRevert } from "./fixture.mjs"
 import { mac, row, runDesktop, shortcut, tap } from "./harness.mjs"
 
 // Compile into a disposable directory. Never rebuild a plugin watched by a live window.
@@ -12,25 +12,27 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-bookmarks-test-"))
 after(() => fs.rmSync(root, { recursive: true, force: true }))
 const gui = path.join(root, "gui")
 compileGui(gui)
+const importer = path.join(root, "with-importer")
+compileGui(importer, { importer: true })
 
 const openDrawer = [tap("narrow-view-more", 0.8), tap("narrow-more-opencode-response-bookmarks:bookmarks", 1.22)]
 const saveBoth = [shortcut("j", 0.25), shortcut("h", 0.55)]
 const [, first, prompt, last] = conversation().messages[sid]
 const options = m => tap(row(m) + "-options", 1.67)
 
-function run({ text, files = false, openImport = false, offline = openImport, customTheme, ...options } = {}) {
+function run({ text, files = false, openImport = false, offline = openImport, customTheme, staged, ...options } = {}) {
   const dir = fs.mkdtempSync(path.join(root, "case-"))
   const config = path.join(dir, "config")
   if (customTheme) {
     fs.mkdirSync(path.join(config, "themes"), { recursive: true })
     fs.writeFileSync(path.join(config, "themes", "fixture.json"), JSON.stringify(customTheme))
   }
-  const fixture = conversation(text, files)
+  const fixture = staged?.fixture ?? conversation(text, files)
   const plugin = offline ? path.join(dir, "gui") : gui
   if (offline) {
-    fs.cpSync(gui, plugin, { recursive: true })
+    fs.cpSync(openImport ? importer : gui, plugin, { recursive: true })
     fs.copyFileSync(new URL("./host.cjs", import.meta.url), path.join(plugin, "init.js"))
-    const data = { sid, messages: fixture.messages[sid], openImport }
+    const data = { sid, messages: fixture.messages[sid], openImport, saved: staged?.hidden }
     fs.writeFileSync(path.join(plugin, "data.js"), "module.exports = " + JSON.stringify(data))
   }
   fs.writeFileSync(path.join(dir, "fixture.json"), JSON.stringify(fixture))
@@ -47,6 +49,7 @@ const endings = {
   h4: "#### Heading", h5: "##### Heading", h6: "###### Heading",
   code: "```ts\nrun()\n```", table: "| A | B |\n|---|---|\n| 1 | 2 |",
   divider: "Done.\n\n---", image: "![Chart](chart.png)", math: "Sum\n\n\\[x + y\\]",
+  quotedCode: "> ```\n> x\n> ```", unfinishedCode: "Result\n\n```js\nfoo()",
 }
 
 for (const [width, theme, samples] of [
@@ -87,6 +90,14 @@ test("the shortcut opens the panel with both kinds, sorting and cleanup", () => 
   get("bookmark-menu-manual")
   get("bookmark-menu-all")
   assert(!elements.some(e => e.key === "bookmark-menu-import"))
+})
+
+test("the latest shortcut saves the visible step and preserves an identical hidden reply", () => {
+  const staged = stagedRevert()
+  const { get } = run({ staged, offline: true, events: [shortcut("j", 0.5), shortcut("k", 1.3)] })
+  assert.match(get("filter-all").label, /All\s+2/)
+  assert.equal(get(row(staged.hidden) + "-jump").label, "Later response")
+  assert.equal(get(row(staged.visible) + "-jump").label, "Done")
 })
 
 test("the panel shortcut hides and reopens the same bookmarks", () => {
@@ -145,10 +156,11 @@ test("only the import command offers a reader, offline backup and cancel", () =>
 
 test("the optional reader asks before downloading, then Cancel returns to a working panel", () => {
   const events = [tap("plugin-prompt-confirm", 0.94)]
-  const prompt = run({ openImport: true, events })
+  // Architecture detection uses a real asynchronous process in the fixture.
+  const prompt = run({ openImport: true, events, minFrames: 210 })
   assert.equal(prompt.get("plugin-prompt-confirm").label, "Download and run")
   const panel = run({ openImport: true, events: [
-    ...events, tap("plugin-prompt-cancel", 2), shortcut("j", 2.45), shortcut("k", 3.1),
+    ...events, tap("plugin-prompt-cancel", 3.5), shortcut("j", 4), shortcut("k", 4.65),
   ] })
   assert.match(panel.get("filter-response").label, /Responses\s+1/)
 })

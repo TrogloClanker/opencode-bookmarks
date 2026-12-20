@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { keyOf, undoDuration } from "../src/bookmarks"
-import { preview, bookmarkColors, decodeLibrary } from "../src/model"
+import { preview, bookmarkColors } from "../src/model"
+import { decodeLibrary } from "../src/import"
 import { library, promptBookmark, sample, session } from "./fixtures"
 
 const key = keyOf(sample)
@@ -10,6 +11,19 @@ const second = { ...sample, partID: "msg_002:text:0", messageID: "msg_002", save
 afterEach(() => vi.useRealTimers())
 
 describe("Session bookmarks", () => {
+  it("reuses per-session indexes and invalidates exact and anchored lookups on a store replacement", () => {
+    const anchored = { ...second, anchorID: sample.messageID }
+    const { bookmarks, store } = library([anchored, sample, { ...sample, server: "other" }])
+    const active = session()
+    const items = bookmarks.forSession(active)
+    expect(bookmarks.forSession(active)).toBe(items)
+    expect(bookmarks.forMessage(active, sample.messageID)).toBe(sample)
+    store.set({ items: [anchored] })
+    expect(bookmarks.forSession(active)).not.toBe(items)
+    expect(bookmarks.forMessage(active, sample.messageID)).toBe(anchored)
+    expect(bookmarks.find(key)).toBeUndefined()
+    expect(bookmarks.forMessage(session(sample.sessionID, "other"), sample.messageID)).toBeUndefined()
+  })
   it("uses response identity, keeps duplicate previews and orders new entries first", () => {
     const { bookmarks } = library()
     bookmarks.add(sample)

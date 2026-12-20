@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { bookmark, latest, matchTurn, original, readMessage, resolveTurn, type Source } from "../src/messages"
-import { readBackup } from "../src/model"
+import { bookmark, latest, original, previewHint, readMessage, resolveTurn, type Source } from "../src/messages"
+import { readBackup } from "../src/import"
 import { library, promptBookmark, sample, session } from "./fixtures"
 
 const active = session()
@@ -42,9 +42,10 @@ describe("Native source resolution", () => {
     const result = await resolveTurn(server(req),active,first,()=>true)
     expect(result).toMatchObject({messageID:"m2",anchorID:"m1",partID:"m2:text:0",preview:"Two"})
     expect(req.mock.calls[1][1]).toContain("cursor=a%2Bb")
-    expect(matchTurn([result!],[first],"m1")).toBe(result)
-    expect(matchTurn([{...result!,anchorID:undefined}],[first],"m1")).toBeDefined()
-    expect(matchTurn([{...result!,anchorID:undefined, preview:"Something else"}],[first],"m1")).toBeUndefined()
+    expect(previewHint([result!], first)).toBe(false)
+    expect(previewHint([{...result!,anchorID:undefined}],first)).toBe(true)
+    expect(previewHint([{...result!,anchorID:undefined, preview:"Something else"}],first)).toBe(false)
+    expect(previewHint([{...result!,anchorID:undefined, preview:"…"}],first)).toBe(false)
   })
   it("stops a repeated cursor and discards results when switching sessions", async () => {
     const req = vi.fn().mockResolvedValue(page([answer("later","wrong")],"same"))
@@ -80,11 +81,11 @@ describe("Legacy import", () => {
     const record = {...sample,pinned:true,manualPosition:3,color:"green",title:"Custom"}
     const remote = {...sample,server:"remote"}
     const saved = readBackup(backup([record,promptBookmark,record,remote]))
-    expect(bookmarks.import(saved)).toBe(3)
+    expect(bookmarks.restore(saved)).toBe(3)
     expect(bookmarks.forSession(session(sample.sessionID,"local"))).toContainEqual({...record,server:"local"})
     expect(bookmarks.items).toContainEqual(remote)
     bookmarks.rename(JSON.stringify(["local",sample.sessionID,sample.partID]),"New title")
-    expect(bookmarks.import(saved)).toBe(0)
+    expect(bookmarks.restore(saved)).toBe(0)
     expect(bookmarks.items.some(b=>b.title==="New title")).toBe(true)
   })
   it.each([{...sample,kind:"unknown"},{...sample,partID:"invalid"},{...sample,pinned:2},
@@ -93,7 +94,7 @@ describe("Legacy import", () => {
   })
   it("retains all 51 sessions", () => {
     const {bookmarks} = library()
-    bookmarks.import(readBackup(backup(Array.from({length:51},(_,i)=>({...sample,sessionID:"s"+i})))))
+    bookmarks.restore(readBackup(backup(Array.from({length:51},(_,i)=>({...sample,sessionID:"s"+i})))))
     expect(bookmarks.forSession(session("s0","local"))).toHaveLength(1)
     expect(bookmarks.forSession(session("s50","local"))).toHaveLength(1)
   })

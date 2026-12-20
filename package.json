@@ -1,6 +1,6 @@
 {
   "name": "opencode-response-bookmarks",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Session bookmarks for prompts and responses in OpenCode Desktop",
   "type": "commonjs",
   "exports": {
@@ -13,7 +13,10 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:importer": "node scripts/build.mjs --with-importer",
+    "build:packages": "npm run check && node scripts/packages.mjs",
     "build:readers": "node scripts/readers.mjs",
+    "fetch:readers": "node scripts/fetch-readers.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",
     "test:desktop": "node --test test/desktop/compatibility.mjs",

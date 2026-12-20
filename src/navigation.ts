@@ -1,6 +1,6 @@
 import { inSession, keyOf, type Bookmarks } from "./bookmarks"
 import { conversationOrder } from "./order"
-import { attachmentNames, matchTurn, original, readMessage } from "./messages"
+import { attachmentNames, original, previewHint, readMessage } from "./messages"
 import type { Bookmark, Conversation } from "./model"
 
 export const viewMessageLabel = "View full message"
@@ -125,9 +125,9 @@ export function navigation(ctx: WindowContext, library: Bookmarks) {
       const turns = Timeline.Turns(sid)
       if (anchor === item.messageID || (item.anchorID && anchor === item.anchorID) ||
         turns.some(t => t.messageId === item.messageID || t.messageId === item.anchorID)) return stop()
-      const sourceTurn = turns.find((t, i) => t.role === "assistant" && t.timestamp <= item.messageCreatedAt &&
-        item.messageCreatedAt < (turns[i + 1]?.timestamp || Infinity))
-      if (sourceTurn && matchTurn([item], turns, sourceTurn.messageId)) return stop()
+      if (turns.some((t, i) => t.role === "assistant" && t.timestamp <= item.messageCreatedAt &&
+        item.messageCreatedAt < (turns[i + 1]?.timestamp ?? Infinity) && previewHint([item], t, turns[i + 1])))
+        return stop()
       // Prepending a page inside a long assistant turn replaces the first summary ID.
       // Compare loaded message counts as well, since the old ID can disappear entirely.
       const count = Sessions.Routed()?.messages ?? 0

@@ -81,6 +81,8 @@ Choose **⋯ → Select bookmarks** beside the filters. Check the entries you wa
 
 OpenCode stores bookmarks locally for each session. Previews and custom titles can contain text from your conversations. Deleting a message or session also removes its bookmarks.
 
+If a bookmark can’t be read, the plugin keeps its data and lets you use the rest. Choose **Copy unreadable data** in the notification to save a private copy for recovery.
+
 ## Keyboard shortcuts
 
 | Action | macOS | Windows / Linux |
@@ -95,12 +97,21 @@ OpenCode stores bookmarks locally for each session. Previews and custom titles c
 
 ## Install
 
-[Bookmarks v2.0.2](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.2) supports **OpenCode Desktop 2.6.x** on macOS, Windows and Linux, starting with **2.6.3** for local sessions and **2.6.6** for [remote servers](#remote-servers). Tested with **2.6.6** on macOS.
+[Bookmarks v2.0.3](https://github.com/TrogloClanker/opencode-bookmarks/releases/tag/v2.0.3) supports **OpenCode Desktop 2.6.x** on macOS, Windows and Linux, starting with **2.6.3** for local sessions and **2.6.6** for [remote servers](#remote-servers). Tested with **2.6.6** on macOS.
+
+Choose **Standard** unless you need to [import v1 bookmarks](#import-v1-bookmarks-optional). Both builds support local and remote sessions.
+
+| Build | Download | Extra permissions |
+|---|---|---|
+| **Standard** | [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.3/opencode-response-bookmarks-2.0.3.zip) · [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.3/opencode-response-bookmarks-2.0.3.tgz) | None |
+| With v1 importer | [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.3/opencode-response-bookmarks-2.0.3-with-importer.zip) · [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.3/opencode-response-bookmarks-2.0.3-with-importer.tgz) | Network and process access for the optional reader |
+
+**Updating from v2.x or switching builds?** Replace the extracted plugin folder at the same path, restart OpenCode and enable Bookmarks again if prompted. Use one build at a time. Your bookmarks carry over in the same Desktop profile.
 
 > [!TIP]
 > An AI assistant with local file access can install the plugin for you.
 
-1. **Download the plugin** as a [ZIP](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.2/opencode-response-bookmarks-2.0.2.zip) or [TGZ](https://github.com/TrogloClanker/opencode-bookmarks/releases/download/v2.0.2/opencode-response-bookmarks-2.0.2.tgz) and extract it somewhere permanent. You only need one package.
+1. **Download one archive** from the table above and extract it somewhere permanent.
 
 2. **Update your config.** Find the folder containing `package.json` and `gui/plugin.toml`. Add its absolute path to `plugins` in `~/.config/opencode/opencode.json` or `opencode.jsonc`. Keep any existing entries.
 
@@ -113,7 +124,7 @@ OpenCode stores bookmarks locally for each session. Previews and custom titles c
    }
    ```
 
-3. **Enable Bookmarks** in OpenCode. Only the [optional v1 reader](#import-v1-bookmarks-optional) uses the network and process permissions OpenCode requests.
+3. **Enable Bookmarks** if OpenCode prompts you.
 
 In a session, choose **Bookmarks** in the right panel. If a tab is already open, click **+** first. In a narrow window, choose **More → Bookmarks**.
 
@@ -132,7 +143,7 @@ Bookmarks stay in your Desktop profile, separate for each server URL. They don't
 
 ## Import v1 bookmarks (optional)
 
-If you’re already on **v2.x**, your bookmarks carry over automatically in the same OpenCode profile. You can skip the import.
+Install **With v1 importer** and switch to your local OpenCode server. This build requests network and process access when enabled, even if you choose a JSON backup.
 
 1. Open the command palette (**Search everything**) with <kbd>Cmd</kbd> <kbd>K</kbd> on macOS or <kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux.
 2. Type `import v1` and select **Import v1 bookmarks**.
@@ -140,9 +151,16 @@ If you’re already on **v2.x**, your bookmarks carry over automatically in the 
    - **Read from this computer → Download and run** (Desktop 2.6.4+) downloads the reader for your platform and reads your local v1 bookmarks.
    - **Use JSON backup** works offline on all supported versions. Paste the contents of a v1 export.
 4. Review the counts and select **Import**. The plugin skips duplicates and keeps your edits to existing bookmarks.
+5. Once you’ve verified your bookmarks, you can switch back to **Standard**.
+
+To make a private v1 backup from the source checkout, run `python3 scripts/export-bookmarks.py ~/bookmarks.json` on macOS or Linux, or `py scripts/export-bookmarks.py "$HOME/bookmarks.json"` in Windows PowerShell. The file contains message previews and titles.
 
 ## Building from source
 
-With Node.js 22.13+ and npm, run `npm ci` and then `npm run build`. Follow the [installation steps](#install) starting at step 2, using the project folder as the plugin path.
+With Node.js 22.13+ and npm, run `npm ci`, then `npm run build` for Standard or `npm run build:importer` for the v1 importer. Follow the [installation steps](#install) starting at step 2, using the project folder as the plugin path.
+
+`npm run build:packages` creates both ZIP and TGZ editions in `release/` without changing the active build. It uses `zip` on macOS and Linux or `tar` on Windows.
 
 Run `npm run test:remote` to check persistence and isolation with two temporary local servers. Set `OPENCODE_DESKTOP` and `OPENCODE_CLI` to the absolute executable paths if OpenCode isn't installed in the default macOS location.
+
+For native reader tests, run `npm run fetch:readers` once, then `npm run test:native`. This downloads and verifies all six pinned test binaries. Normal builds skip this step.

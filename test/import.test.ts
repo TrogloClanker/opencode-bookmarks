@@ -56,6 +56,32 @@ function expectOffline(h: ReturnType<typeof setup>) {
   expect(h.App.WriteDataFileAsync).not.toHaveBeenCalled()
 }
 
+it.each([true, false])("blocks remote imports even with a local routed ID (live %s)", async live => {
+  const h = setup()
+  h.routed.serverId = "local"
+  h.services.Server.IsLive = () => live
+  h.services.Server.IsLocal.mockReturnValue(false)
+  await h.run()
+  expect(h.Toast.Info).toHaveBeenCalledWith(expect.stringContaining("local OpenCode server"))
+  expect(h.Dialog.SelectAsync).not.toHaveBeenCalled()
+  expectOffline(h)
+  expect(h.bookmarks.items).toEqual([saved])
+})
+
+it("rechecks the connection after confirming a JSON import", async () => {
+  const h = setup()
+  h.Dialog.SelectAsync.mockResolvedValue("backup")
+  h.Dialog.PromptAsync.mockResolvedValue(backup([added]))
+  h.Dialog.ConfirmAsync.mockImplementation(async () => {
+    h.services.Server.IsLocal.mockReturnValue(false)
+    return true
+  })
+  await h.run()
+  expect(h.bookmarks.items).toEqual([saved])
+  expect(h.Toast.Success).not.toHaveBeenCalled()
+  expectOffline(h)
+})
+
 it.each([null, "cancel", "unknown"])("does nothing until an explicit choice (%s)", async choice => {
   const h = setup()
   expect(Object.keys(h.commands)).toEqual(["import"])

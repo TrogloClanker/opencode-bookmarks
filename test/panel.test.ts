@@ -1,4 +1,4 @@
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { keyOf } from "../src/bookmarks"
 import { registerPanel } from "../src/panel"
 import { bookmarkColors } from "../src/model"
@@ -79,8 +79,25 @@ function setup() {
     expect(button?.onPress).toBeDefined()
     await button!.onPress!()
   }
-  return { ...h, render, press, menu, item }
+  return { ...h, render, press, menu, item, view }
 }
+
+it("skips session lookup and sorting on a panel memo hit", () => {
+  const h = setup()
+  const lookup = vi.spyOn(h.bookmarks, "forSession")
+  let version: MemoVersion | undefined
+  h.view.Memo = (_, next, build) => {
+    if (version === next) return null
+    version = next
+    return build() ?? null
+  }
+  h.render()
+  h.render()
+  expect(lookup).toHaveBeenCalledOnce()
+  h.bookmarks.rename(keyOf(sample), "New title")
+  h.render()
+  expect(lookup).toHaveBeenCalledTimes(2)
+})
 
 it("keeps the existing panel in the More drawer, sized for short and tall windows", () => {
   const h = setup()
@@ -140,9 +157,36 @@ it("releases the full reader when a save disappears, without waiting for a rende
   await h.press("bookmark-row-" + promptBookmark.partID + "-view")
   h.bookmarks.rename(keyOf(promptBookmark), "Edited")
   expect(h.nav.reader()?.text).toBe("Full message")
+  expect(h.render().some(n => n.text === "Edited")).toBe(true)
   h.bookmarks.forget(promptBookmark.server, promptBookmark.sessionID, promptBookmark.messageID)
   expect(h.nav.reader()).toBeUndefined()
   expect(h.render().some(n => n.text === "Full message")).toBe(false)
+})
+
+it("entering selection cancels an outstanding request to view a message", async () => {
+  const h = setup()
+  let finish!: () => void
+  h.read.mockReturnValue(new Promise(resolve => {
+    finish = () => resolve({ ok: true, json: { data: { id: promptBookmark.messageID, type: "user", text: "Hello" } } })
+  }))
+  const pending = h.press("bookmark-row-" + promptBookmark.partID + "-view")
+  await h.press("bookmarks-options", "select")
+  finish()
+  await pending
+  expect(h.nav.reader()).toBeUndefined()
+  expect(h.render().some(n => n.text === "Done")).toBe(true)
+})
+
+it.each(["all", "response"])("closes selection when the last visible %s row disappears", async filter => {
+  const h = setup()
+  await h.press("filter-" + filter)
+  await h.press("bookmarks-options", "select")
+  await h.press("Select all")
+  await h.press("bookmark-colors")
+  h.store.set({ items: filter === "all" ? [] : [promptBookmark] })
+  const nodes = h.render()
+  expect(nodes.some(n => n.key === pickerKey || n.key === "bookmark-colors" || n.text === "Done")).toBe(false)
+  expect(nodes.some(n => n.text?.startsWith("No "))).toBe(true)
 })
 
 it("renders the original answer as Markdown and copies the unmodified source", async () => {

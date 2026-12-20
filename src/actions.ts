@@ -1,5 +1,5 @@
 import { keyOf, type Bookmarks } from "./bookmarks"
-import { latest, matchTurn, resolveTurn } from "./messages"
+import { latest, previewHint, resolveTurn } from "./messages"
 import { conversation, type Navigation } from "./navigation"
 
 export function bindings(mac: boolean) {
@@ -13,6 +13,16 @@ export function bindings(mac: boolean) {
   }
 }
 
+function unfinishedFence(text: string) {
+  let open = ""
+  for (const match of text.matchAll(/^[ \t]*(`{3,}|~{3,})(.*)$/gm)) {
+    const marker = match[1]
+    if (!open) open = marker
+    else if (marker.startsWith(open) && !match[2].trim()) open = ""
+  }
+  return !!open
+}
+
 // Desktop puts the plugin footer 4pt below the response (timeline/tail.rs).
 // Older responses end at Copy. The latest one keeps 45pt for status and offsets
 // Copy by the final Markdown block's spacing (parts.rs and rhythm.rs).
@@ -23,7 +33,8 @@ function copyOffset(turn: TurnSummary, last: boolean) {
   const line = text.slice(text.lastIndexOf("\n") + 1).trim()
   const lane = 45 + footerGap
   if (/^(?:`{3,}|~{3,})$/.test(line)) return lane - 24
-  if (line.startsWith("|") || ["---", "***", "___"].includes(line) ||
+  if (line.endsWith("```") || line.endsWith("~~~") || unfinishedFence(text) ||
+      line.startsWith("|") || ["---", "***", "___"].includes(line) ||
       (line.startsWith("![") && line.endsWith(")"))) return lane - 8
   if (/^#(?:\s|$)/.test(line)) return lane - 12
   if (/^#{3,6}(?:\s|$)/.test(line)) return lane - 10
@@ -36,52 +47,87 @@ export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Book
   // Share the measured Copy layout across Desktop 2.6.x patch releases.
   const supportsInlineFooter = /^2\.6\.\d+(?:[-+].+)?$/.test(App.Version)
   const tab = "bookmarks"
-  const pending = new Set<string>()
+  const pending = new Map<string, () => boolean>()
   const changed = ctx.CreateSignal()
-  let cached: { sid: string; turns: TurnSummary[] } | undefined
+  let cached: { sid: string; turns: TurnSummary[]; positions: Map<string, number> } | undefined
   function invalidate() { cached = undefined; changed.Fire() }
   Timeline.Changed.Connect(invalidate)
-  Sessions.RoutedChanged.Connect(invalidate)
+  Sessions.RoutedChanged.Connect(() => { pending.clear(); invalidate() })
+  ctx.Disposing.Connect(() => pending.clear())
+  Server.OnEvent("session.", { server: "*" }).Connect(e => {
+    if (e.type !== "session.deleted" && e.type !== "session.revert.committed") return
+    const s = Sessions.Routed()
+    if (s && s.serverId === e.serverId && s.id === e.data?.sessionID) {
+      pending.clear()
+      invalidate()
+    }
+  })
 
-  function turns(sid: string) {
+  function timeline(sid: string) {
     changed.Version()
-    if (!cached || cached.sid !== sid) cached = { sid, turns: Timeline.Turns(sid) }
-    return cached.turns
+    if (!cached || cached.sid !== sid) {
+      const turns = Timeline.Turns(sid)
+      const positions = new Map<string, number>()
+      turns.forEach((turn, i) => positions.set(turn.messageId, i))
+      cached = { sid, turns, positions }
+    }
+    return cached
+  }
+
+  function turnAt(sid: string, mid: string) {
+    const { turns, positions } = timeline(sid)
+    const i = positions.get(mid)
+    return i === undefined ? undefined : turns[i]
   }
 
   function lookup(sid: string, mid: string) {
     const s = conversation(ctx)
-    if (s && s.id === sid) return matchTurn(library.forSession(s), turns(sid), mid)
+    if (s && s.id === sid) return library.forMessage(s, mid)
   }
 
   async function toggle(sid: string, mid: string, notify = false, role?: string) {
     const s = conversation(ctx)
     if (!s || s.id !== sid) return
-    const here = nav.active(s)
-    const token = JSON.stringify([s.serverId, sid, mid])
-    if (pending.has(token)) return
-    const existing = lookup(sid, mid)
+    if (pending.has(mid)) return
+    const existing = library.forMessage(s, mid)
     if (existing) return library.remove(keyOf(existing))
-    let turn = turns(sid).find(t => t.messageId === mid)
+    let turn = turnAt(sid, mid)
     // An assistant context menu can provide an exact step rather than the turn anchor.
     if (!turn && role === "assistant") {
       turn = { id: mid, role, messageId: mid, text: "", steps: 1, completed: true, timestamp: 0 }
     }
     if (!turn || !turn.completed) return void Toast.Info("Wait for this message to finish loading.")
-    pending.add(token)
+    const before = library.forSession(s)
+    const here = nav.active(s)
+    const current = () => here() && pending.get(mid) === here
+    pending.set(mid, here)
     try {
-      const item = await resolveTurn(Server, s, turn, here)
-      if (!here()) return
+      const item = await resolveTurn(Server, s, turn, current)
+      if (!current()) return
       if (!item) return void Toast.Error("Couldn’t load the original message. Try again when connected.")
+      // Older saves can lack an anchor. Verify the actual final part before
+      // toggling it, and never undo a save made while the read was in flight.
+      const key = keyOf(item)
+      const saved = before.find(b => b.partID === item.partID)
+      if (saved) {
+        if (library.isCurrent(saved)) library.remove(key)
+        return
+      }
       library.add(item, notify)
     } catch {
-      if (here()) Toast.Error("Couldn’t bookmark this message. Try again.")
-    } finally { pending.delete(token) }
+      if (current()) Toast.Error("Couldn’t bookmark this message. Try again.")
+    } finally {
+      if (pending.get(mid) === here) pending.delete(mid)
+    }
   }
 
-  function responseButton(view: View, sid: string, mid: string, top?: number) {
-    const saved = !!lookup(sid, mid)
-    const label = saved ? "Remove response bookmark" : "Bookmark response"
+  function responseButton(view: View, sid: string, turn: TurnSummary, next?: TurnSummary, top?: number) {
+    const mid = turn.messageId
+    const s = conversation(ctx)
+    const exact = s?.id === sid && library.forMessage(s, mid)
+    const hint = !exact && s?.id === sid && previewHint(library.forSession(s), turn, next)
+    const saved = !!(exact || hint)
+    const label = exact ? "Remove response bookmark" : hint ? "Toggle response bookmark" : "Bookmark response"
     // Copy starts 2pt left of the footer. The narrow 16pt margin leaves 14pt
     // for the bookmark. The space after Copy belongs to the timing details.
     const narrow = top !== undefined && Layout.Narrow()
@@ -107,13 +153,15 @@ export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Book
     at: "session.message.footer", id: "bookmark-response", order: -100,
     render(view, { sessionId, messageId, completed }) {
       if (!sessionId || !messageId || completed === false) return null
-      const timeline = turns(sessionId)
-      const reply = timeline.find(t => t.messageId === messageId)
+      const { turns, positions } = timeline(sessionId)
+      const i = positions.get(messageId)
+      if (i === undefined) return null
+      const reply = turns[i]
       if (reply?.role !== "assistant" || !reply.completed || !reply.text.trim()) return null
       const inline = supportsInlineFooter && ctx.services.I18n.Direction() === "ltr"
-      const top = inline ? -copyOffset(reply, reply === timeline[timeline.length - 1]) : undefined
+      const top = inline ? -copyOffset(reply, i === turns.length - 1) : undefined
       return ui.row(inline ? { h: 0, w: "full" } : { align: "center" }, [
-        responseButton(view, sessionId, messageId, top),
+        responseButton(view, sessionId, reply, turns[i + 1], top),
       ])
     },
   })
@@ -125,7 +173,7 @@ export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Book
         icon: remove ? "opencode-response-bookmarks:bookmark-filled" : "opencode-response-bookmarks:bookmark",
         title: remove ? "Remove bookmark" : "Bookmark " + kind,
         when: (_, m) => !!m && m.role === role && !!lookup(m.sessionId, m.messageId) === remove &&
-          (role !== "user" || turns(m.sessionId).some(t => t.messageId === m.messageId)),
+          (role !== "user" || !!turnAt(m.sessionId, m.messageId)),
         run: (_, m) => {
           if (m && !!lookup(m.sessionId, m.messageId) === remove) void toggle(m.sessionId, m.messageId, true, role)
         },
@@ -160,7 +208,7 @@ export function registerActions(ctx: WindowContext, ui: UiLibrary, library: Book
     command("latest-" + kind, "Bookmark latest " + kind, keys[kind], () => {
       const s = conversation(ctx)
       if (!s) return false
-      const target = latest(turns(s.id), kind)
+      const target = latest(timeline(s.id).turns, kind)
       if (target) return toggle(s.id, target.messageId, true)
       Toast.Info("No " + kind + " to bookmark yet.")
     })

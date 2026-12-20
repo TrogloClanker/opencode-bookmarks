@@ -48,7 +48,7 @@ export function host(items: Bookmark[] = [sample], values = new Map<string, unkn
     },
     Sessions: { Routed: () => routed, RoutedChanged: route },
     Server: {
-      EncodeUri: encodeURIComponent, RequestAsync: read, Connected: connected, IsLive: () => true,
+      EncodeUri: encodeURIComponent, RequestAsync: read, Connected: connected, IsLive: () => true, IsLocal: vi.fn(() => true),
       OnEvent: vi.fn(() => serverEvent),
     },
     System: { CopyText: vi.fn() },

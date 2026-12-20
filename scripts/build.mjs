@@ -24,7 +24,7 @@ function publish(source, target) {
 }
 
 try {
-  compileGui(staging)
+  compileGui(staging, { importer: process.argv.includes("--with-importer") })
   publish(staging, path.join(root, "gui"))
 } finally {
   fs.rmSync(staging, { recursive: true, force: true })

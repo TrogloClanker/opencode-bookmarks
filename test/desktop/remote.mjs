@@ -21,7 +21,7 @@ const plugin = path.join(root, "package")
 compileGui(path.join(plugin, "gui"))
 fs.copyFileSync(new URL("../../package.json", import.meta.url), path.join(plugin, "package.json"))
 
-// Only the servers have the package installed. Never inherit a real profile or server credentials.
+// Remote clients use an empty profile. Never inherit real settings or server credentials.
 function profile(plugins = []) {
   const home = fs.mkdtempSync(path.join(root, "home-"))
   const config = path.join(home, "config", "opencode")
@@ -39,9 +39,9 @@ function profile(plugins = []) {
   return env
 }
 
-async function serve(t, name) {
+async function serve(t, name, packageDir = plugin) {
   const password = randomUUID()
-  const env = profile([plugin])
+  const env = profile([packageDir])
   const child = spawn(cli, ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     cwd: env.HOME, env: { ...env, OPENCODE_SERVER_PASSWORD: password }, stdio: ["ignore", "pipe", "inherit"],
   })
@@ -82,8 +82,8 @@ async function serve(t, name) {
   return { name, password, url: url.replace("127.0.0.1", "[::ffff:127.0.0.1]") }
 }
 
-function client() {
-  const env = profile()
+function client(plugins = []) {
+  const env = profile(plugins)
   return (server, events) => runDesktop({
     dir: fs.mkdtempSync(path.join(env.HOME, "run-")), events, minFrames: 180,
     args: ["--server", server.url, "--live", "--harness-writes", "--realtime"],
@@ -114,6 +114,45 @@ test("remote prompt and response bookmarks survive a Desktop restart", async t =
   const restored = open(alpha)
   checkList(restored, alpha, ["prompt", "response"])
   assert.equal(restored.get("bookmark-" + response.id).label, "Remove response bookmark")
+})
+
+test("switching builds changes permissions and preserves both bookmarks in one local profile", async t => {
+  const dir = path.join(root, "switch-test")
+  fs.cpSync(plugin, dir, { recursive: true })
+  const server = await serve(t, "Switch", dir)
+  const local = { ...server, url: server.url.replace("[::ffff:127.0.0.1]", "127.0.0.1") }
+  const open = client([dir])
+  checkList(open(local, saveBoth), local, ["prompt", "response"])
+
+  for (const importer of [true, false]) {
+    const gui = path.join(dir, "gui")
+    fs.rmSync(gui, { recursive: true })
+    compileGui(gui, { importer })
+    const prompt = open(local)
+    for (const capability of ["network", "process"]) {
+      assert.equal(prompt.elements.some(e => e.text === capability || e.label === capability), importer)
+    }
+    const state = prompt.elements.some(e => e.key === "plugin-trust-enable") ? open(local, [enable]) : prompt
+    checkList(state, local, ["prompt", "response"])
+  }
+})
+
+test("v1 import distinguishes a local sidecar from a remote connection with the same IDs", async t => {
+  const dir = path.join(root, "import-test")
+  compileGui(path.join(dir, "gui"), { importer: true })
+  fs.copyFileSync(path.join(plugin, "package.json"), path.join(dir, "package.json"))
+  // Trigger only the command. Do not select a source or access any old databases.
+  fs.copyFileSync(new URL("./host.cjs", import.meta.url), path.join(dir, "gui/init.js"))
+  fs.writeFileSync(path.join(dir, "gui/data.js"), "module.exports = { openImport: true }")
+  const remote = await serve(t, "Import", dir)
+  const local = { ...remote, url: remote.url.replace("[::ffff:127.0.0.1]", "127.0.0.1") }
+  const blocked = client()(remote, [enable])
+  assert(blocked.elements.some(e => e.label?.includes("local OpenCode server") || e.text?.includes("local OpenCode server")))
+  const allowed = client([dir])(local, [enable])
+  for (const label of ["Read from this computer", "Use JSON backup"]) {
+    assert(!blocked.elements.some(e => e.label === label))
+    assert(allowed.elements.some(e => e.label === label))
+  }
 })
 
 test("one Desktop profile isolates identical session and message IDs across remote servers", async t => {
